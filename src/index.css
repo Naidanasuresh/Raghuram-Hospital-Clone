@@ -668,3 +668,103 @@ body.dark,
 .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #4A4540 !important;
 }
+
+/* ==========================================================
+   PATIENT & DOCTOR PORTAL PRIMITIVES
+   ========================================================== */
+@layer components {
+.field-input {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 0.625rem;
+  border: 1px solid #E7E3DC;
+  background-color: #FFFFFF;
+  color: #1C1917;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+.field-input::placeholder { color: #9A968F; }
+.field-input:focus {
+  outline: none;
+  border-color: #B8643C;
+  box-shadow: 0 0 0 3px rgba(184, 100, 60, 0.15);
+}
+.field-input[aria-invalid="true"] { border-color: #DC2626; }
+.field-input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.surface {
+  background-color: #FFFFFF;
+  border: 1px solid #E7E3DC;
+  border-radius: 1rem;
+  box-shadow: 0 10px 30px -14px rgba(28, 25, 23, 0.08), 0 2px 6px -2px rgba(28, 25, 23, 0.03);
+}
+.surface-muted {
+  background-color: #FAF7F2;
+  border: 1px solid #E7E3DC;
+  border-radius: 0.875rem;
+}
+.surface-hover {
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 300ms ease, border-color 300ms ease;
+}
+.surface-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(184, 100, 60, 0.4);
+  box-shadow: 0 22px 44px -16px rgba(28, 25, 23, 0.14), 0 6px 14px -6px rgba(184, 100, 60, 0.12);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.nav-pill-active {
+  background-color: #1C1917;
+  color: #FFFFFF;
+}
+
+.dark .field-input {
+  background-color: #24221F !important;
+  border-color: #2E2A27 !important;
+  color: #EDEBE6 !important;
+  color-scheme: dark;
+}
+.dark .field-input:focus { border-color: #D9885F !important; box-shadow: 0 0 0 3px rgba(217, 136, 95, 0.18); }
+.dark .field-input[aria-invalid="true"] { border-color: #F87171 !important; }
+.dark .surface {
+  background-color: #1E1C1A;
+  border-color: #2E2A27;
+  box-shadow: 0 10px 30px -14px rgba(0, 0, 0, 0.6);
+}
+.dark .surface-muted { background-color: #191817; border-color: #2E2A27; }
+.dark .surface-hover:hover { border-color: rgba(217, 136, 95, 0.45); }
+.dark .nav-pill-active { background-color: #D9885F; color: #141312; }
+}
+
+@keyframes portal-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up { animation: portal-fade-up 420ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Printing receipts and prescriptions: usePrintable() clones the sheet into #print-root. */
+#print-root { display: none; }
+@media print {
+  html, body.printing { background: #FFFFFF !important; }
+  body.printing > :not(#print-root) { display: none !important; }
+  body.printing #print-root { display: block; background: #FFFFFF; padding: 8px 12px; }
+  #print-root .surface { box-shadow: none !important; border: none !important; border-radius: 0 !important; padding: 0 !important; }
+  .no-print { display: none !important; }
+}
+
+/* Cormorant Garamond defaults to old-style figures ("1" looks like "I"); use lining figures. */
+.font-serif {
+  font-variant-numeric: lining-nums;
+}

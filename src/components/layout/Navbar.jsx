@@ -9,15 +9,26 @@ import {
   MapPin,
   ChevronRight,
   Sun,
-  Moon
+  Moon,
+  UserRound
 } from 'lucide-react';
 import { HOSPITAL_INFO } from '../../data/hospitalData';
 import { useTheme } from '../../context/ThemeContext';
+import { useRouter } from '../../context/RouterContext';
+import { usePatientSession, useDoctorSession } from '../../hooks/usePortal';
 
 export const Navbar = ({ currentPage, onNavigate, onOpenAppointment }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const { theme, toggleTheme } = useTheme();
+  const { navigate } = useRouter();
+  const { active: activePatient } = usePatientSession();
+  const { doctor } = useDoctorSession();
+  const account = doctor
+    ? { label: 'Doctor Portal', to: '/doctor/dashboard' }
+    : activePatient
+      ? { label: 'My Account', to: '/patient/dashboard' }
+      : { label: 'Login', to: '/login' };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -33,6 +44,7 @@ export const Navbar = ({ currentPage, onNavigate, onOpenAppointment }) => {
     { name: 'Home', page: 'home' },
     { name: 'About Us', page: 'about' },
     { name: 'Services', page: 'services' },
+    { name: 'Find a Doctor', page: 'specialities' },
     { name: 'Contact Us', page: 'contact' },
   ];
 
@@ -163,11 +175,19 @@ export const Navbar = ({ currentPage, onNavigate, onOpenAppointment }) => {
 
               <a
                 href={`tel:${HOSPITAL_INFO.emergencyPhone}`}
-                className="hidden xl:inline-flex items-center gap-2 bg-white hover:bg-[#FAF7F2] text-[#1C1917] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border border-[#E7E3DC] shadow-soft-sm transition-all"
+                className="hidden 2xl:inline-flex items-center gap-2 bg-white hover:bg-[#FAF7F2] text-[#1C1917] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border border-[#E7E3DC] shadow-soft-sm transition-all"
               >
                 <Phone className="w-3.5 h-3.5 text-[#B8643C]" />
                 <span>{HOSPITAL_INFO.emergencyPhone}</span>
               </a>
+
+              <button
+                onClick={() => navigate(account.to)}
+                className="inline-flex items-center gap-2 bg-white text-[#1C1917] border border-[#E7E3DC] hover:border-[#B8643C] hover:text-[#B8643C] text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-lg shadow-soft-sm transition-all cursor-pointer"
+              >
+                <UserRound className="w-4 h-4" />
+                <span>{account.label}</span>
+              </button>
 
               <button
                 onClick={onOpenAppointment}
@@ -237,6 +257,14 @@ export const Navbar = ({ currentPage, onNavigate, onOpenAppointment }) => {
             </div>
 
             <div className="pt-2 border-t border-[#E7E3DC] dark:border-[#2E2A27] space-y-2">
+              <button
+                onClick={() => { setMobileMenuOpen(false); navigate(account.to); }}
+                className="min-h-[44px] w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#B8643C] text-[#B8643C] dark:text-[#D9885F] text-sm font-semibold cursor-pointer"
+              >
+                <UserRound className="w-4 h-4" />
+                <span>{account.label}</span>
+              </button>
+
               <button
                 onClick={toggleTheme}
                 className="min-h-[44px] w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-white dark:bg-[#24221F] text-xs font-semibold text-[#1C1917] dark:text-[#EDEBE6] cursor-pointer"

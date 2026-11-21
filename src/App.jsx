@@ -1,8 +1,12 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ImageProvider } from './context/ImageContext';
 import { HospitalDataProvider } from './context/HospitalDataContext';
-import { AuthProvider } from './context/AuthContext';
+import { useRouter, matchPath } from './context/RouterContext';
+import { usePatientSession, useDoctorSession } from './hooks/usePortal';
+import { ToastProvider } from './components/portal/ui';
+import { DOCTORS } from './data/portal/doctors';
+import { getSpeciality } from './data/portal/specialities';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import HomePage from './pages/HomePage';
@@ -11,196 +15,120 @@ import ServicesPage from './pages/ServicesPage';
 import ServiceDetailPage from './pages/ServiceDetailPage';
 import ContactPage from './pages/ContactPage';
 import LoginPage from './pages/LoginPage';
-import AdminDashboardPage from './pages/AdminDashboardPage';
-import ReceptionDashboardPage from './pages/ReceptionDashboardPage';
-import ProtectedRoute from './components/common/ProtectedRoute';
-import AppointmentModal from './components/common/AppointmentModal';
+import SpecialitiesPage from './pages/portal/SpecialitiesPage';
+import BookAppointmentPage from './pages/portal/BookAppointmentPage';
+import PaymentPage from './pages/portal/PaymentPage';
+import PaymentResultPage from './pages/portal/PaymentResultPage';
+import PatientLoginPage from './pages/portal/PatientLoginPage';
+import PatientRegisterPage from './pages/portal/PatientRegisterPage';
+import DoctorLoginPage from './pages/portal/DoctorLoginPage';
+import NotFoundPage from './pages/portal/NotFoundPage';
+import PatientPortal from './pages/patient/PatientPortal';
+import DoctorPortal from './pages/doctor/DoctorPortal';
 import WhatsAppFloatingButton from './components/common/WhatsAppFloatingButton';
-import ImageManagerDrawer from './components/admin/ImageManagerDrawer';
 import LenisScroll from './components/common/LenisScroll';
 import PageSkeleton from './components/common/SkeletonLoader';
 
+// Legacy page keys used by existing public pages (onNavigate('about') etc.) -> URL paths.
+const PAGE_PATHS = {
+  home: '/',
+  about: '/about',
+  services: '/services',
+  contact: '/contact',
+  specialities: '/specialities',
+  login: '/login',
+};
+
+const pageKeyFor = (path) => {
+  if (path.startsWith('/services')) return 'services';
+  if (path.startsWith('/specialities') || path.startsWith('/book') || path.startsWith('/pay')) return 'specialities';
+  return Object.keys(PAGE_PATHS).find((k) => PAGE_PATHS[k] === path) || '';
+};
+
 export function App() {
-  const [currentPage, setCurrentPage] = useState('home'); // 'home', 'about', 'services', 'service-detail', 'contact'
-  const [currentPath, setCurrentPath] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return window.location.pathname;
-    }
-    return '/';
-  });
-  const [selectedSpeciality, setSelectedSpeciality] = useState('obgyn');
-  const [isAppointmentOpen, setIsAppointmentOpen] = useState(false);
-  const [appointmentDept, setAppointmentDept] = useState('');
-  const [appointmentDoc, setAppointmentDoc] = useState('');
+  const { path, navigate } = useRouter();
   const [isLoading, setIsLoading] = useState(true);
+  const { active: activePatient } = usePatientSession();
+  const { doctor } = useDoctorSession();
 
   useEffect(() => {
-    const handlePopState = () => {
-      setCurrentPath(window.location.pathname);
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  const handleInternalNavigate = (targetPath) => {
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', targetPath);
-    }
-    setCurrentPath(targetPath);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    // Low internet / initial render skeleton loading
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 450);
+    const timer = setTimeout(() => setIsLoading(false), 450);
     return () => clearTimeout(timer);
   }, []);
 
-  const handleNavigate = (page) => {
-    setCurrentPage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  useEffect(() => {
+    if (path === '/doctor/login' && doctor) navigate('/doctor/dashboard', { replace: true });
+  }, [path, doctor, navigate]);
 
-  const handleSelectSpeciality = (slug) => {
-    setSelectedSpeciality(slug);
-    setCurrentPage('service-detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const handleNavigate = (page) => navigate(PAGE_PATHS[page] || '/');
 
-  const handleOpenAppointment = (dept = '', doc = '') => {
-    setAppointmentDept(dept);
-    setAppointmentDoc(doc);
-    setIsAppointmentOpen(true);
+  const handleSelectSpeciality = (slug) => navigate(`/services/${slug}`);
+
+  // Every "Book / Consult" entry point leads into the online booking flow.
+  const openBooking = (dept = '', doctorName = '') => {
+    const doctorMatch = doctorName && DOCTORS.find((d) => d.name === doctorName);
+    if (doctorMatch) navigate(`/book/${doctorMatch.id}`);
+    else if (getSpeciality(dept)) navigate(`/specialities/${dept}`);
+    else navigate('/specialities');
   };
 
   if (isLoading) {
     return <PageSkeleton />;
   }
 
-  // 1. Internal Portal Routes (/admin, /reception, /login)
-  if (currentPath.startsWith('/admin') && currentPath !== '/admin/login') {
-    return (
-      <HospitalDataProvider>
-        <AuthProvider>
-          <ProtectedRoute requiredRole="admin" onNavigate={handleInternalNavigate}>
-            <AdminDashboardPage onNavigate={handleInternalNavigate} />
-          </ProtectedRoute>
-        </AuthProvider>
-      </HospitalDataProvider>
-    );
-  }
+  // Authenticated portals use their own app shell.
+  const isPatientArea = path.startsWith('/patient/') && !['/patient/login', '/patient/register'].includes(path);
+  if (isPatientArea && activePatient) return <ToastProvider><PatientPortal /></ToastProvider>;
+  const isDoctorArea = path.startsWith('/doctor/') && path !== '/doctor/login';
+  if (isDoctorArea && doctor) return <ToastProvider><DoctorPortal /></ToastProvider>;
+  if (path === '/doctor/login' && doctor) return null;
 
-  if (currentPath.startsWith('/reception')) {
-    return (
-      <HospitalDataProvider>
-        <AuthProvider>
-          <ProtectedRoute requiredRole="receptionist" onNavigate={handleInternalNavigate}>
-            <ReceptionDashboardPage onNavigate={handleInternalNavigate} />
-          </ProtectedRoute>
-        </AuthProvider>
-      </HospitalDataProvider>
-    );
-  }
+  let page;
+  let params;
+  if (path === '/') page = <HomePage onNavigate={handleNavigate} onSelectSpeciality={handleSelectSpeciality} onOpenAppointment={openBooking} />;
+  else if (path === '/about') page = <AboutPage onNavigate={handleNavigate} onOpenAppointment={openBooking} />;
+  else if (path === '/services') page = <ServicesPage onSelectSpeciality={handleSelectSpeciality} onOpenAppointment={openBooking} />;
+  else if ((params = matchPath('/services/:slug', path))) {
+    page = <ServiceDetailPage slug={params.slug} onBack={() => navigate('/services')} onOpenAppointment={openBooking} />;
+  } else if (path === '/contact') page = <ContactPage onOpenAppointment={openBooking} />;
+  else if (path === '/specialities') page = <SpecialitiesPage />;
+  else if ((params = matchPath('/specialities/:id', path))) page = <SpecialitiesPage specialityId={params.id} />;
+  else if ((params = matchPath('/book/:doctorId', path))) page = <BookAppointmentPage doctorId={params.doctorId} />;
+  else if ((params = matchPath('/pay/:id', path))) page = <PaymentPage appointmentId={params.id} />;
+  else if ((params = matchPath('/payment/:id', path))) page = <PaymentResultPage transactionId={params.id} />;
+  else if (path === '/login') page = <LoginPage />;
+  else if (path === '/patient/login' || isPatientArea || path === '/patient') page = <PatientLoginPage />;
+  else if (path === '/patient/register') page = <PatientRegisterPage />;
+  else if (path === '/doctor/login' || isDoctorArea || path === '/doctor') page = <DoctorLoginPage />;
+  else page = <NotFoundPage />;
 
-  if (currentPath === '/login' || currentPath === '/admin/login') {
-    return (
-      <HospitalDataProvider>
-        <AuthProvider>
-          <LoginPage onNavigate={handleInternalNavigate} />
-        </AuthProvider>
-      </HospitalDataProvider>
-    );
-  }
-
-  // 2. Public Hospital Website (100% Unchanged UI, Design, Content & Layout)
   return (
     <HospitalDataProvider>
-      <AuthProvider>
-        <ImageProvider>
+      <ImageProvider>
+        <ToastProvider>
           <LenisScroll />
           <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#2A2A2E] selection:bg-[#B8643C] selection:text-white transition-colors duration-300">
-            
-            {/* Navigation Bar */}
-            <Navbar
-              currentPage={currentPage}
-              onNavigate={handleNavigate}
-              onOpenAppointment={() => handleOpenAppointment()}
-            />
+            <Navbar currentPage={pageKeyFor(path)} onNavigate={handleNavigate} onOpenAppointment={() => openBooking()} />
 
-            {/* Main Content Area - Multi-Page Views with Soft Transition */}
             <main className="flex-1">
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={currentPage}
+                  key={path}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                 >
-                  {currentPage === 'home' && (
-                    <HomePage
-                      onNavigate={handleNavigate}
-                      onSelectSpeciality={handleSelectSpeciality}
-                      onOpenAppointment={handleOpenAppointment}
-                    />
-                  )}
-
-                  {currentPage === 'about' && (
-                    <AboutPage
-                      onNavigate={handleNavigate}
-                      onOpenAppointment={handleOpenAppointment}
-                    />
-                  )}
-
-                  {currentPage === 'services' && (
-                    <ServicesPage
-                      onSelectSpeciality={handleSelectSpeciality}
-                      onOpenAppointment={handleOpenAppointment}
-                    />
-                  )}
-
-                  {currentPage === 'service-detail' && (
-                    <ServiceDetailPage
-                      slug={selectedSpeciality}
-                      onBack={() => handleNavigate('services')}
-                      onOpenAppointment={handleOpenAppointment}
-                    />
-                  )}
-
-                  {currentPage === 'contact' && (
-                    <ContactPage
-                      onOpenAppointment={handleOpenAppointment}
-                    />
-                  )}
+                  {page}
                 </motion.div>
               </AnimatePresence>
             </main>
 
-            {/* Footer */}
-            <Footer
-              onNavigate={handleNavigate}
-              onOpenAppointment={() => handleOpenAppointment()}
-            />
-
-            {/* Interactive Appointment Modal */}
-            <AppointmentModal
-              isOpen={isAppointmentOpen}
-              onClose={() => setIsAppointmentOpen(false)}
-              initialDept={appointmentDept}
-              initialDoctor={appointmentDoc}
-            />
-
-            {/* Floating WhatsApp Widget */}
-            <WhatsAppFloatingButton />
-
-            {/* Admin Image Manager Drawer */}
-            <ImageManagerDrawer />
-
+            <Footer onNavigate={handleNavigate} onOpenAppointment={() => openBooking()} />
+            {!/^\/(book|pay|payment)\//.test(path) && <WhatsAppFloatingButton />}
           </div>
-        </ImageProvider>
-      </AuthProvider>
+        </ToastProvider>
+      </ImageProvider>
     </HospitalDataProvider>
   );
 }

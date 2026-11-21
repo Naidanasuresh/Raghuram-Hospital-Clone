@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Activity,
   HeartPulse,
-  Baby,
   Stethoscope,
   MapPin,
   Star,
@@ -20,8 +19,7 @@ import {
   ExternalLink,
   Sparkles,
   ChevronLeft,
-  ChevronRight,
-  HelpCircle
+  ChevronRight
 } from 'lucide-react';
 import {
   HOSPITAL_INFO,
@@ -32,6 +30,7 @@ import {
 } from '../data/hospitalData';
 import AnimatedCounter from '../components/common/AnimatedCounter';
 import { Reveal, RevealImage } from '../components/common/Reveal';
+import ConsultSpecialistSection from '../components/sections/ConsultSpecialistSection';
 
 export const HomePage = ({ onNavigate, onSelectSpeciality, onOpenAppointment }) => {
   const heroRef = useRef(null);
@@ -135,7 +134,7 @@ export const HomePage = ({ onNavigate, onSelectSpeciality, onOpenAppointment }) 
                 className="btn-premium-accent w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3 min-h-[44px] text-sm font-semibold tracking-wide cursor-pointer"
               >
                 <Calendar className="w-4 h-4 text-white/90" />
-                <span>Consult Today</span>
+                <span>Book an Appointment</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
@@ -205,6 +204,9 @@ export const HomePage = ({ onNavigate, onSelectSpeciality, onOpenAppointment }) 
           </motion.div>
         </div>
       </section>
+
+      {/* 1b. CONSULT A SPECIALIST — online booking entry point (5 specialities) */}
+      <ConsultSpecialistSection />
 
       {/* 2. "WHY CHOOSE SRI RAGHURAMA MULTI Speciality HOSPITAL" SECTION */}
       <section className="py-10 sm:py-12 lg:py-16 bg-[#FAF7F2] border-b border-[#E7E3DC] relative">
@@ -502,97 +504,6 @@ export const HomePage = ({ onNavigate, onSelectSpeciality, onOpenAppointment }) 
         </div>
       </section>
 
-      {/* 5. TOP-RANKING SEO MATERNITY & DELIVERY SECTION (Prathipadu Delivery & Pregnancy Hospitals) */}
-      <section className="py-12 sm:py-16 bg-white border-b border-[#E7E3DC]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <Reveal>
-            <div className="text-center max-w-3xl mx-auto mb-10">
-              <span className="text-xs font-semibold uppercase tracking-widest text-[#B8643C]">
-                Prathipadu's #1 Maternity & Delivery Centre
-              </span>
-              <h2 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-[#1C1917] tracking-tight mt-1">
-                Best Pregnancy & Delivery Hospital in Prathipadu
-              </h2>
-              <p className="text-[#6B6A72] text-sm sm:text-base mt-2.5 leading-relaxed">
-                If you are searching for trusted delivery hospitals near me, pregnancy hospitals in Prathipadu, or 24/7 normal delivery care near Kakinada, Sri Raghurama Multi Speciality Hospital offers unmatched clinical excellence under senior consultant Dr. B. Sarada Devi (MS OBG).
-              </p>
-            </div>
-          </Reveal>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-            <Reveal delay={0.1}>
-              <div className="card-premium p-6 rounded-xl border border-[#E7E3DC] bg-[#FAF7F2] space-y-3 h-full">
-                <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E3DC] flex items-center justify-center text-[#B8643C]">
-                  <Baby className="w-5 h-5" />
-                </div>
-                <h3 className="font-serif text-xl font-bold text-[#1C1917]">
-                  Painless Normal Delivery
-                </h3>
-                <p className="text-xs text-[#6B6A72] leading-relaxed">
-                  Specialized epidural analgesia and dedicated labor suites ensuring safe, painless normal child deliveries with 24/7 obstetrician and nursing monitoring in Prathipadu.
-                </p>
-              </div>
-            </Reveal>
-
-            <Reveal delay={0.2}>
-              <div className="card-premium p-6 rounded-xl border border-[#E7E3DC] bg-[#FAF7F2] space-y-3 h-full">
-                <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E3DC] flex items-center justify-center text-[#B8643C]">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <h3 className="font-serif text-xl font-bold text-[#1C1917]">
-                  High-Risk Pregnancy Care
-                </h3>
-                <p className="text-xs text-[#6B6A72] leading-relaxed">
-                  Advanced 4D fetal ultrasound scanning, pre-eclampsia control, gestational diabetes management, and emergency cesarean section capabilities ready round the clock.
-                </p>
-              </div>
-            </Reveal>
-
-            <Reveal delay={0.3}>
-              <div className="card-premium p-6 rounded-xl border border-[#E7E3DC] bg-[#FAF7F2] space-y-3 h-full">
-                <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E3DC] flex items-center justify-center text-[#B8643C]">
-                  <HeartPulse className="w-5 h-5" />
-                </div>
-                <h3 className="font-serif text-xl font-bold text-[#1C1917]">
-                  Level-II Neonatal ICU (NICU)
-                </h3>
-                <p className="text-xs text-[#6B6A72] leading-relaxed">
-                  Led by chief pediatrician Dr. I.A. Raghuram (Boston USA trained), featuring radiant baby warmers, phototherapy for newborn jaundice, and preterm infant intensive care.
-                </p>
-              </div>
-            </Reveal>
-          </div>
-
-          {/* Quick FAQ / SEO Answer Accordion Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-            <Reveal delay={0.35}>
-              <div className="p-5 rounded-lg border border-[#E7E3DC] bg-white space-y-1.5">
-                <h4 className="text-xs sm:text-sm font-bold text-[#1C1917] flex items-center gap-2">
-                  <HelpCircle className="w-4 h-4 text-[#B8643C] shrink-0" />
-                  <span>Which is the best delivery hospital in Prathipadu?</span>
-                </h4>
-                <p className="text-xs text-[#6B6A72] leading-relaxed pl-6">
-                  Sri Raghurama Multi Speciality Hospital is widely recognized as the premier delivery hospital in Prathipadu, providing high success rates in painless normal deliveries, emergency maternity admission, and Level-II NICU support under Dr. B. Sarada Devi and Dr. I.A. Raghuram.
-                </p>
-              </div>
-            </Reveal>
-
-            <Reveal delay={0.4}>
-              <div className="p-5 rounded-lg border border-[#E7E3DC] bg-white space-y-1.5">
-                <h4 className="text-xs sm:text-sm font-bold text-[#1C1917] flex items-center gap-2">
-                  <HelpCircle className="w-4 h-4 text-[#B8643C] shrink-0" />
-                  <span>Are emergency delivery and pregnancy services available 24/7?</span>
-                </h4>
-                <p className="text-xs text-[#6B6A72] leading-relaxed pl-6">
-                  Yes, Sri Raghurama Multi Speciality Hospital provides 24 hours / 7 days continuous emergency maternity triage, casualty doctors, on-call obstetricians, anesthesiologists, and pediatric care for families across Prathipadu and Kakinada district.
-                </p>
-              </div>
-            </Reveal>
-          </div>
-
-        </div>
-      </section>
-
       {/* 6. PATIENT REVIEWS & GOOGLE RATING HORIZONTAL REEL */}
       <section id="reviews" className="py-10 sm:py-12 lg:py-16 bg-[#FAF7F2] border-b border-[#E7E3DC] relative">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -777,7 +688,7 @@ export const HomePage = ({ onNavigate, onSelectSpeciality, onOpenAppointment }) 
                   className="btn-premium-outline text-white border-white/20 hover:border-white inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold tracking-wide cursor-pointer"
                 >
                   <Calendar className="w-4 h-4 text-[#D4805A]" />
-                  <span>Book OPD Token</span>
+                  <span>Book an Appointment</span>
                 </button>
               </div>
             </div>
