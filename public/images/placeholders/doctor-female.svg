@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgFemale" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#24201D" />
+      <stop offset="100%" stop-color="#1C1917" />
+    </linearGradient>
+    <linearGradient id="coatF" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FAF7F2" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="500" fill="url(#bgFemale)" />
+  <circle cx="200" cy="180" r="140" fill="#FFFFFF" fill-opacity="0.04" />
+  <circle cx="200" cy="170" r="62" fill="#fed7aa" />
+  <!-- Hair -->
+  <path d="M 130 170 Q 200 90 270 170 Q 285 240 265 260 Q 240 180 200 130 Q 160 180 135 260 Q 115 240 130 170 Z" fill="#2A2A2E" />
+  <!-- Neck -->
+  <rect x="182" y="222" width="36" height="35" fill="#fdba74" />
+  <!-- Stethoscope -->
+  <path d="M 160 255 Q 200 325 240 255" stroke="#B8643C" stroke-width="6" fill="none" stroke-linecap="round" />
+  <!-- Doctor Coat -->
+  <path d="M 95 440 L 145 260 L 180 260 L 200 315 L 220 260 L 255 260 L 305 440 Z" fill="url(#coatF)" />
+  <!-- Inner Scrub -->
+  <polygon points="185,260 215,260 200,310" fill="#B8643C" />
+  <!-- Stethoscope disc -->
+  <circle cx="225" cy="335" r="9" fill="#FAF7F2" stroke="#9A4F2C" stroke-width="3" />
+  <text x="200" y="465" font-family="'Inter', sans-serif" font-size="13" font-weight="600" fill="#EDEBE6" text-anchor="middle">
+    Sri Raghurama Hospitals Specialist
+  </text>
+</svg>
