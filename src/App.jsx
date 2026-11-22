@@ -1,11 +1,17 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ImageProvider } from './context/ImageContext';
 import { HospitalDataProvider } from './context/HospitalDataContext';
+import { AuthProvider } from './context/AuthContext';
+import ProtectedRoute from './components/common/ProtectedRoute';
+import StaffLoginPage from './pages/StaffLoginPage';
+import AdminLoginPage from './pages/AdminLoginPage';
+import ReceptionDashboardPage from './pages/ReceptionDashboardPage';
+import AdminDashboardPage from './pages/AdminDashboardPage';
 import { useRouter, matchPath } from './context/RouterContext';
 import { usePatientSession, useDoctorSession } from './hooks/usePortal';
 import { ToastProvider } from './components/portal/ui';
-import { DOCTORS } from './data/portal/doctors';
+import { listDoctors } from './data/portal/doctors';
 import { getSpeciality } from './data/portal/specialities';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
@@ -66,7 +72,7 @@ export function App() {
 
   // Every "Book / Consult" entry point leads into the online booking flow.
   const openBooking = (dept = '', doctorName = '') => {
-    const doctorMatch = doctorName && DOCTORS.find((d) => d.name === doctorName);
+    const doctorMatch = doctorName && listDoctors({ onlineOnly: true }).find((d) => d.name === doctorName);
     if (doctorMatch) navigate(`/book/${doctorMatch.id}`);
     else if (getSpeciality(dept)) navigate(`/specialities/${dept}`);
     else navigate('/specialities');
@@ -74,6 +80,40 @@ export function App() {
 
   if (isLoading) {
     return <PageSkeleton />;
+  }
+
+  // Separate Dedicated Admin Login Screen
+  if (path === '/admin/login') {
+    return <AuthProvider><ToastProvider><AdminLoginPage /></ToastProvider></AuthProvider>;
+  }
+
+  // Hospital staff / Receptionist sign-in
+  if (['/staff/login', '/reception/login'].includes(path)) {
+    return <AuthProvider><ToastProvider><StaffLoginPage /></ToastProvider></AuthProvider>;
+  }
+  if (path === '/reception' || path.startsWith('/reception/')) {
+    return (
+      <HospitalDataProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <ProtectedRoute requiredRole="receptionist" onNavigate={navigate}>
+              <ReceptionDashboardPage onNavigate={navigate} />
+            </ProtectedRoute>
+          </ToastProvider>
+        </AuthProvider>
+      </HospitalDataProvider>
+    );
+  }
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    return (
+      <HospitalDataProvider>
+        <AuthProvider>
+          <ProtectedRoute requiredRole="admin" onNavigate={navigate}>
+            <AdminDashboardPage onNavigate={navigate} />
+          </ProtectedRoute>
+        </AuthProvider>
+      </HospitalDataProvider>
+    );
   }
 
   // Authenticated portals use their own app shell.

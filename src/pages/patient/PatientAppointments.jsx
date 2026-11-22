@@ -8,7 +8,7 @@ import { useStoreVersion } from '../../hooks/usePortal';
 import { AppointmentListItem } from '../../components/portal/AppointmentListItem';
 import { PageTitle, Tabs, Card, EmptyState, Button } from '../../components/portal/ui';
 
-const CLOSED = new Set([STATUS.CANCELLED, STATUS.EXPIRED]);
+const CLOSED = new Set([STATUS.CANCELLED, STATUS.EXPIRED, STATUS.NO_SHOW]);
 
 export const PatientAppointments = ({ patient }) => {
   useStoreVersion();
@@ -38,7 +38,7 @@ export const PatientAppointments = ({ patient }) => {
         tabs={[
           { value: 'upcoming', label: 'Upcoming', count: groups.upcoming.length },
           { value: 'past', label: 'Past', count: groups.past.length },
-          { value: 'closed', label: 'Cancelled / Unpaid', count: groups.closed.length },
+          { value: 'closed', label: 'Cancelled / Unpaid / No-show', count: groups.closed.length },
         ]}
       />
       {shown.length === 0 ? (

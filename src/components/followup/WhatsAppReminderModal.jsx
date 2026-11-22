@@ -167,6 +167,8 @@ export const WhatsAppReminderModal = ({
       const newReminder = await createReminderHistory({
         followUpId: followUp.id,
         initiatedBy: user?.name || user?.username || 'receptionist',
+        receptionistId: user?.username || 'receptionist',
+        language: selectedLang,
         status: 'WhatsApp Opened',
         note: `Predefined follow-up reminder (${selectedLang === 'te' ? 'Telugu' : 'English'}) launched via click-to-chat.`
       });

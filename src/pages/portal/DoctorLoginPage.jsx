@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { Stethoscope, LogIn, Eye, EyeOff, ChevronDown } from 'lucide-react';
 import { loginDoctor } from '../../services/portal/auth';
-import { DOCTOR_ACCOUNTS, DEMO_DOCTOR_PASSWORD } from '../../data/portal/doctorAccounts';
+import { DOCTOR_ACCOUNTS } from '../../data/portal/doctorAccounts';
 import { getDoctor } from '../../data/portal/doctors';
 import { getSpeciality } from '../../data/portal/specialities';
 import { useRouter, Link } from '../../context/RouterContext';
@@ -31,7 +31,7 @@ export const DoctorLoginPage = () => {
     setBusy(true);
     await new Promise((r) => setTimeout(r, 500));
     try {
-      loginDoctor(email, password);
+      await loginDoctor(email, password);
       navigate('/doctor/dashboard');
     } catch (err) {
       setError(err.message);
@@ -64,18 +64,18 @@ export const DoctorLoginPage = () => {
 
           <div className="mt-6 surface-muted">
             <button type="button" onClick={() => setListOpen((o) => !o)} className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left cursor-pointer" aria-expanded={listOpen}>
-              <span className="text-xs font-semibold text-[#1C1917] flex items-center gap-2"><DemoTag>Demo</DemoTag> Doctor accounts · password {DEMO_DOCTOR_PASSWORD}</span>
+              <span className="text-xs font-semibold text-[#1C1917] flex items-center gap-2"><DemoTag>Demo</DemoTag> Demo doctor accounts (password shared separately)</span>
               <ChevronDown className={cx('w-4 h-4 text-[#6B6A72] transition-transform', listOpen && 'rotate-180')} />
             </button>
             {listOpen && (
               <ul className="px-2 pb-2 max-h-64 overflow-y-auto custom-scrollbar" data-lenis-prevent>
-                {DOCTOR_ACCOUNTS.map((a) => {
+                {DOCTOR_ACCOUNTS.filter((a) => getDoctor(a.doctorId)?.isActive).map((a) => {
                   const doctor = getDoctor(a.doctorId);
                   return (
                     <li key={a.email}>
                       <button
                         type="button"
-                        onClick={() => { setEmail(a.email); setPassword(a.password); setErrors({}); setError(''); }}
+                        onClick={() => { setEmail(a.email); setErrors({}); setError(''); }}
                         className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white dark:hover:bg-[#24221F] cursor-pointer"
                       >
                         <span className="block text-xs font-semibold text-[#1C1917]">{doctor.name} <span className="font-normal text-[#6B6A72]">· {getSpeciality(doctor.specialityId)?.name}</span></span>

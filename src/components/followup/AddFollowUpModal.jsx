@@ -22,7 +22,7 @@ import {
 import { getAppointments, calculateFollowUpDate, createFollowUp } from '../../services';
 import { useAuth } from '../../context/AuthContext';
 
-export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) => {
+export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [], initialAppointment = null }) => {
   const { user } = useAuth();
 
   const [appointments, setAppointments] = useState([]);
@@ -31,8 +31,7 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
   const [selectedAppointment, setSelectedAppointment] = useState(null);
 
   // Form fields
-  const [intervalOption, setIntervalOption] = useState('5'); // '3', '5', '7', '15', '30', 'custom'
-  const [customDays, setCustomDays] = useState(5);
+  const [intervalOption, setIntervalOption] = useState('5'); // '3', '5', '7', '15', '30', 'customDate'
   const [calculatedDate, setCalculatedDate] = useState('');
   const [doctorAdvice, setDoctorAdvice] = useState('');
   const [receptionistNotes, setReceptionistNotes] = useState('');
@@ -45,6 +44,7 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
 
     loadAppointments();
     resetForm();
+    if (initialAppointment) applyAppointment(initialAppointment);
 
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -79,38 +79,54 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
     setSearchPatient('');
     setSelectedAppointment(null);
     setIntervalOption('5');
-    setCustomDays(5);
     setCalculatedDate('');
     setDoctorAdvice('');
     setReceptionistNotes('');
     setError('');
   };
 
-  // Recalculate follow-up date when interval or appointment changes
+  // Recalculate follow-up date from the original consultation date and the selected interval.
+  // A custom date is entered directly by the receptionist (as advised by the doctor).
   useEffect(() => {
+    if (intervalOption === 'customDate') return;
     if (!selectedAppointment?.date) {
       setCalculatedDate('');
       return;
     }
+    setCalculatedDate(calculateFollowUpDate(selectedAppointment.date, Number(intervalOption)));
+  }, [selectedAppointment, intervalOption]);
 
-    const days = intervalOption === 'custom' ? Number(customDays) || 0 : Number(intervalOption);
-    const date = calculateFollowUpDate(selectedAppointment.date, days);
-    setCalculatedDate(date);
-  }, [selectedAppointment, intervalOption, customDays]);
+  const daysBetween = (from, to) => {
+    if (!from || !to) return null;
+    const [y1, m1, d1] = from.split('-').map(Number);
+    const [y2, m2, d2] = to.split('-').map(Number);
+    return Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000);
+  };
+
+  // When the doctor already recorded a follow-up date in the consultation, use it.
+  const applyAppointment = (apt) => {
+    setSelectedAppointment(apt);
+    if (apt.consultation?.followUpDate) {
+      setIntervalOption('customDate');
+      setCalculatedDate(apt.consultation.followUpDate);
+    }
+    if (apt.consultation?.advice) setDoctorAdvice(apt.consultation.advice);
+  };
 
   // Filtered consultations for search
   const filteredAppointments = appointments.filter((apt) => {
-    if (!searchPatient.trim()) return false;
+    if (!searchPatient.trim() || apt.status === 'Cancelled') return false;
     const q = searchPatient.toLowerCase().trim();
     return (
       apt.patientName?.toLowerCase().includes(q) ||
       apt.phone?.includes(q) ||
-      apt.ref?.toLowerCase().includes(q)
+      apt.ref?.toLowerCase().includes(q) ||
+      apt.uhid?.includes(q)
     );
   });
 
   const handleSelectAppointment = (apt) => {
-    setSelectedAppointment(apt);
+    applyAppointment(apt);
     setSearchPatient('');
     setError('');
   };
@@ -129,15 +145,18 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
       return;
     }
 
+    if (calculatedDate <= selectedAppointment.date) {
+      setError('The follow-up date must be after the original consultation date.');
+      return;
+    }
+
     if (!doctorAdvice.trim()) {
       setError('Doctor’s verbal advice or follow-up recommendation notes are required.');
       return;
     }
 
-    const intervalLabel =
-      intervalOption === 'custom'
-        ? `After ${customDays} days`
-        : `After ${intervalOption} days`;
+    const intervalDays = daysBetween(selectedAppointment.date, calculatedDate);
+    const intervalLabel = intervalOption === 'customDate' ? 'Custom date' : `${intervalOption} days`;
 
     setIsSubmitting(true);
     try {
@@ -150,7 +169,8 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
         doctorName: selectedAppointment.doctorName,
         consultationDate: selectedAppointment.date,
         interval: intervalLabel,
-        intervalDays: intervalOption === 'custom' ? Number(customDays) : Number(intervalOption),
+        intervalDays,
+        patientId: selectedAppointment.uhid || null,
         followUpDate: calculatedDate,
         doctorAdvice: doctorAdvice.trim(),
         receptionistNotes: receptionistNotes.trim(),
@@ -247,7 +267,7 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
                     type="text"
                     value={searchPatient}
                     onChange={(e) => setSearchPatient(e.target.value)}
-                    placeholder="Search by patient name, phone, or Ref ID (e.g., SRH-...)"
+                    placeholder="Search by patient name, phone, patient ID (UHID) or appointment ref"
                     className="w-full pl-9 pr-3 py-2.5 min-h-[44px] rounded-xl border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] focus:outline-none focus:ring-2 focus:ring-[#B8643C]/20 focus:border-[#B8643C]"
                   />
                 </div>
@@ -269,7 +289,7 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
                           <div>
                             <p className="font-bold text-[#1C1917] dark:text-[#EDEBE6]">{apt.patientName}</p>
                             <p className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                              {apt.phone} • {apt.doctorName} • {apt.date} ({apt.slot})
+                              {apt.phone}{apt.uhid ? ` • UHID ${apt.uhid}` : ''} • {apt.doctorName} • {apt.date} ({apt.slot})
                             </p>
                           </div>
                           <span className="font-mono text-[10px] text-[#B8643C] font-semibold">
@@ -327,7 +347,7 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
                 { label: '7 Days', val: '7' },
                 { label: '15 Days', val: '15' },
                 { label: '30 Days', val: '30' },
-                { label: 'Custom', val: 'custom' }
+                { label: 'Custom date', val: 'customDate' }
               ].map((opt) => (
                 <button
                   key={opt.val}
@@ -344,20 +364,6 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
               ))}
             </div>
 
-            {intervalOption === 'custom' && (
-              <div className="pt-2 flex items-center gap-2">
-                <span className="text-[#6B6A72] dark:text-[#9BA3AF]">Interval in days:</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="180"
-                  value={customDays}
-                  onChange={(e) => setCustomDays(e.target.value)}
-                  className="w-24 px-3 py-2 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] font-bold"
-                />
-                <span className="text-[#6B6A72]">days</span>
-              </div>
-            )}
           </div>
 
           {/* 3. Follow-up Date */}
@@ -376,13 +382,18 @@ export const AddFollowUpModal = ({ isOpen, onClose, onSuccess, doctors = [] }) =
               <input
                 type="date"
                 value={calculatedDate}
-                onChange={(e) => setCalculatedDate(e.target.value)}
+                min={selectedAppointment?.date || undefined}
+                onChange={(e) => {
+                  setCalculatedDate(e.target.value);
+                  setIntervalOption('customDate');
+                }}
                 className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-sky-300 dark:border-sky-800 bg-white dark:bg-[#1E1C1A] text-sky-950 dark:text-sky-100 font-bold text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
             {selectedAppointment?.date && calculatedDate && (
               <p className="text-[11px] text-sky-800 dark:text-sky-300">
-                Original Consultation: <strong>{selectedAppointment.date}</strong> + {intervalOption === 'custom' ? customDays : intervalOption} days = <strong>{calculatedDate}</strong>
+                Original consultation <strong>{selectedAppointment.date}</strong> + {daysBetween(selectedAppointment.date, calculatedDate)} days = <strong>{calculatedDate}</strong>
+                {intervalOption === 'customDate' ? ' (custom date)' : ''}
               </p>
             )}
           </div>

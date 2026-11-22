@@ -17,7 +17,6 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import DemoBanner from '../components/common/DemoBanner';
 import NoIndexMeta from '../components/common/NoIndexMeta';
 import {
   LayoutDashboard,
@@ -40,12 +39,16 @@ import {
   AlertCircle,
   Info,
   RefreshCw,
-  CalendarClock
+  CalendarClock,
+  Tag,
+  Stethoscope
 } from 'lucide-react';
 
 // Tab components
 import AdminOverviewTab from '../components/admin/AdminOverviewTab';
 import AdminDoctorsTab from '../components/admin/AdminDoctorsTab';
+import AdminPatientsTab from '../components/admin/AdminPatientsTab';
+import AdminCouponsTab from '../components/admin/AdminCouponsTab';
 import AdminHospitalInfoTab from '../components/admin/AdminHospitalInfoTab';
 import AdminServicesFacilitiesTab from '../components/admin/AdminServicesFacilitiesTab';
 import AdminStaffTab from '../components/admin/AdminStaffTab';
@@ -123,12 +126,14 @@ export const AdminDashboardPage = ({ onNavigate }) => {
 
   const navItems = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'doctors', label: 'Specialist Doctors', icon: Users },
+    { id: 'doctors', label: 'Specialist Doctors', icon: Stethoscope },
+    { id: 'patients', label: 'Patient Directory', icon: Users },
+    { id: 'appointments', label: 'All Appointments', icon: CalendarCheck },
+    { id: 'coupons', label: 'Discount Coupons', icon: Tag },
+    { id: 'followups', label: 'Follow-up Reminders', icon: CalendarClock },
+    { id: 'staff', label: 'Staff Accounts', icon: ShieldCheck },
     { id: 'hospital', label: 'Hospital Profile', icon: Building2 },
     { id: 'services', label: 'Services & Facilities', icon: Activity },
-    { id: 'staff', label: 'Staff Accounts', icon: ShieldCheck },
-    { id: 'appointments', label: 'All Appointments', icon: CalendarCheck },
-    { id: 'followups', label: 'Follow-up Reminders', icon: CalendarClock },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     { id: 'audit', label: 'Audit Trail', icon: History },
     { id: 'settings', label: 'Clinic Settings', icon: Settings }
@@ -146,16 +151,20 @@ export const AdminDashboardPage = ({ onNavigate }) => {
         return <AdminOverviewTab onNavigateTab={handleTabSelect} onNavigate={onNavigate} />;
       case 'doctors':
         return <AdminDoctorsTab showToast={showToast} />;
+      case 'patients':
+        return <AdminPatientsTab showToast={showToast} />;
+      case 'appointments':
+        return <AdminAppointmentsTab showToast={showToast} />;
+      case 'coupons':
+        return <AdminCouponsTab showToast={showToast} />;
+      case 'followups':
+        return <FollowUpManagement userRole="admin" showToast={showToast} />;
+      case 'staff':
+        return <AdminStaffTab showToast={showToast} />;
       case 'hospital':
         return <AdminHospitalInfoTab showToast={showToast} />;
       case 'services':
         return <AdminServicesFacilitiesTab showToast={showToast} />;
-      case 'staff':
-        return <AdminStaffTab showToast={showToast} />;
-      case 'appointments':
-        return <AdminAppointmentsTab showToast={showToast} />;
-      case 'followups':
-        return <FollowUpManagement userRole="admin" showToast={showToast} />;
       case 'reports':
         return <AdminReportsTab />;
       case 'audit':
@@ -170,7 +179,6 @@ export const AdminDashboardPage = ({ onNavigate }) => {
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2] dark:bg-[#141312] text-[#2A2A2E] dark:text-[#EDEBE6]">
       <NoIndexMeta />
-      <DemoBanner onNavigate={onNavigate} />
 
       {/* Floating Toast Notification */}
       {toast && (

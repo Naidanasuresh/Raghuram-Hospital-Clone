@@ -1,12 +1,14 @@
 /**
  * @file AppointmentCard.jsx
  * Mobile card view (< 768px) for reception OPD appointment requests.
- * Features 44px touch targets, 1-tap call/WhatsApp, and sequential token tracking.
+ * Features 44px touch targets, call logger, bilingual WhatsApp triggers,
+ * sequential token tracking, payment status display, and clear workflow actions.
  */
 
 import React, { useState } from 'react';
 import {
   Phone,
+  PhoneCall,
   MessageCircle,
   Calendar,
   Clock,
@@ -14,39 +16,41 @@ import {
   Stethoscope,
   MapPin,
   Check,
+  CheckCircle2,
   FileText,
   AlertCircle,
-  Eye
+  Eye,
+  Ticket,
+  XCircle,
+  CreditCard
 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import { APPOINTMENT_STATUSES } from '../../types/dataTypes';
 
-export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onViewDetails, onOpenWhatsApp }) => {
+export const AppointmentCard = ({
+  appointment,
+  onStatusChange,
+  isUpdating,
+  onViewDetails,
+  onOpenWhatsApp,
+  onCallPatient,
+  onCancelAppointment
+}) => {
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [noteText, setNoteText] = useState('');
 
-  const patientPhone = appointment.phone.replace(/\D/g, '');
-  const cleanPhone = patientPhone.length === 10 ? `+91 ${patientPhone}` : patientPhone;
-
-  // Prefilled WhatsApp message
-  const whatsappMessage = encodeURIComponent(
-    `Hello ${appointment.patientName},\n` +
-    `Greetings from Sri Raghurama Multi Speciality Hospital, Prathipadu (near Kakinada).\n\n` +
-    `Regarding your OPD appointment request (Ref: ${appointment.ref}):\n` +
-    `• Doctor: ${appointment.doctorName}\n` +
-    `• Date: ${appointment.date}\n` +
-    `• Preferred Slot: ${appointment.slot}\n` +
-    (appointment.tokenNumber ? `• Assigned Token: #${appointment.tokenNumber}\n` : '') +
-    `• Current Status: ${appointment.status}\n\n` +
-    `Our hospital reception desk is here to assist you. If you have any questions, please reply to this message or call +91 94401 23456.`
-  );
-
-  const whatsappUrl = `https://wa.me/91${patientPhone}?text=${whatsappMessage}`;
+  const cleanDigits = (appointment.phone || '').replace(/\D/g, '');
+  const cleanPhone = cleanDigits.length === 10 ? `+91 ${cleanDigits}` : appointment.phone;
+  const isToday = appointment.date === new Date().toISOString().slice(0, 10);
 
   const handleStatusSelect = (e) => {
     const newStatus = e.target.value;
     if (newStatus !== appointment.status) {
-      onStatusChange(appointment.id, newStatus);
+      if (newStatus === 'Cancelled' && onCancelAppointment) {
+        onCancelAppointment(appointment);
+      } else {
+        onStatusChange(appointment.id, newStatus);
+      }
     }
   };
 
@@ -58,25 +62,58 @@ export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onVie
     }
   };
 
+  const formatPaymentBadge = (status) => {
+    switch ((status || '').toLowerCase()) {
+      case 'paid':
+        return (
+          <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 px-1.5 py-0.5 rounded">
+            Paid
+          </span>
+        );
+      case 'pay_at_desk':
+      case 'pay at desk':
+        return (
+          <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 px-1.5 py-0.5 rounded">
+            Pay at Desk
+          </span>
+        );
+      case 'refund_initiated':
+      case 'refunded':
+        return (
+          <span className="text-[10px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 px-1.5 py-0.5 rounded">
+            Refunded
+          </span>
+        );
+      default:
+        return (
+          <span className="text-[10px] font-medium uppercase tracking-wider bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300 px-1.5 py-0.5 rounded">
+            Payment Pending
+          </span>
+        );
+    }
+  };
+
   return (
     <div className="bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] rounded-xl p-4 shadow-soft space-y-3.5 transition-all w-full">
-      
-      {/* Top Header Row: Reference ID, Source & Demo Badge */}
+      {/* Top Header Row: Reference ID, Source, Payment Badge */}
       <div className="flex items-center justify-between gap-2 border-b border-[#E7E3DC]/60 dark:border-[#2E2A27] pb-2.5">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           <span className="font-mono text-xs font-bold text-[#B8643C] tracking-wide">
             {appointment.ref}
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-wider bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 px-1.5 py-0.5 rounded">
-            {appointment.source}
+            {appointment.source || 'Walk-in'}
           </span>
+          {appointment.uhid && (
+            <span className="text-[10px] font-mono text-stone-400">
+              {appointment.uhid}
+            </span>
+          )}
         </div>
 
-        {appointment.isDemo && (
-          <span className="text-[9px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 rounded uppercase shrink-0">
-            Demo Data
-          </span>
-        )}
+        <div>
+          {formatPaymentBadge(appointment.paymentStatus)}
+        </div>
       </div>
 
       {/* Patient Profile & Status Badge */}
@@ -105,7 +142,7 @@ export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onVie
               <button
                 type="button"
                 onClick={() => onViewDetails(appointment)}
-                className="p-1.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#B8643C] transition-colors"
+                className="p-1.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#B8643C] transition-colors cursor-pointer"
                 title="View full patient details"
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -124,9 +161,16 @@ export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onVie
 
       {/* Doctor & Appointment Schedule Meta */}
       <div className="grid grid-cols-1 gap-1.5 text-xs text-[#6B6A72] dark:text-[#9BA3AF] bg-[#FAF7F2]/60 dark:bg-[#24221F]/60 p-2.5 rounded-lg border border-[#E7E3DC]/70 dark:border-[#2E2A27]">
-        <div className="flex items-center gap-1.5 text-[#1C1917] dark:text-[#EDEBE6] font-medium min-w-0">
-          <Stethoscope className="w-3.5 h-3.5 text-[#B8643C] shrink-0" />
-          <span className="truncate">{appointment.doctorName}</span>
+        <div className="flex items-center justify-between text-[#1C1917] dark:text-[#EDEBE6] font-medium min-w-0">
+          <div className="flex items-center gap-1.5 truncate">
+            <Stethoscope className="w-3.5 h-3.5 text-[#B8643C] shrink-0" />
+            <span className="truncate">Dr. {appointment.doctorName}</span>
+          </div>
+          {appointment.tokenNumber && (
+            <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 rounded">
+              Token #{appointment.tokenNumber}
+            </span>
+          )}
         </div>
         <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#E7E3DC]/60 dark:border-[#2E2A27]">
           <span className="flex items-center gap-1">
@@ -150,10 +194,49 @@ export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onVie
         </div>
       )}
 
+      {/* Quick Status Workflow Buttons */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {(appointment.status === 'New' || appointment.status === 'Called') && (
+          <button
+            type="button"
+            disabled={isUpdating}
+            onClick={() => onStatusChange(appointment.id, 'Confirmed')}
+            className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-soft-sm cursor-pointer disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" />
+            <span>Confirm &amp; Issue Token</span>
+          </button>
+        )}
+
+        {appointment.status === 'Confirmed' && isToday && (
+          <button
+            type="button"
+            disabled={isUpdating}
+            onClick={() => onStatusChange(appointment.id, 'Visited')}
+            className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-soft-sm cursor-pointer disabled:opacity-50"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Mark as Visited</span>
+          </button>
+        )}
+
+        {appointment.status !== 'Cancelled' && (
+          <button
+            type="button"
+            disabled={isUpdating}
+            onClick={() => onCancelAppointment ? onCancelAppointment(appointment) : onStatusChange(appointment.id, 'Cancelled')}
+            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <XCircle className="w-3.5 h-3.5 text-rose-500" />
+            <span>Cancel</span>
+          </button>
+        )}
+      </div>
+
       {/* Quick Status Dropdown Selector */}
       <div className="space-y-1">
         <label className="block text-[10px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF]">
-          Update Status
+          Change Status
         </label>
         <select
           value={appointment.status}
@@ -213,16 +296,28 @@ export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onVie
 
       {/* 1-Tap Action Buttons (min-h-[44px] for mobile accessibility) */}
       <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E7E3DC] dark:border-[#2E2A27]">
-        <a
-          href={`tel:${patientPhone}`}
-          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition-all shadow-soft-sm active:scale-95"
-          title={`Call patient at ${cleanPhone}`}
-        >
-          <Phone className="w-3.5 h-3.5 text-amber-400" />
-          <span>Call Patient</span>
-        </a>
+        {onCallPatient ? (
+          <button
+            type="button"
+            onClick={() => onCallPatient(appointment)}
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition-all shadow-soft-sm active:scale-95 cursor-pointer"
+            title={`Call patient at ${cleanPhone}`}
+          >
+            <Phone className="w-3.5 h-3.5 text-amber-400" />
+            <span>Call Patient</span>
+          </button>
+        ) : (
+          <a
+            href={`tel:${cleanDigits}`}
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition-all shadow-soft-sm active:scale-95"
+            title={`Call patient at ${cleanPhone}`}
+          >
+            <Phone className="w-3.5 h-3.5 text-amber-400" />
+            <span>Call Patient</span>
+          </a>
+        )}
 
-        {onOpenWhatsApp ? (
+        {onOpenWhatsApp && (
           <button
             type="button"
             onClick={() => onOpenWhatsApp(appointment)}
@@ -232,20 +327,8 @@ export const AppointmentCard = ({ appointment, onStatusChange, isUpdating, onVie
             <MessageCircle className="w-3.5 h-3.5" />
             <span>WhatsApp</span>
           </button>
-        ) : (
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-semibold transition-all shadow-soft-sm active:scale-95"
-            title="Open WhatsApp chat with prefilled message"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
-          </a>
         )}
       </div>
-
     </div>
   );
 };

@@ -136,23 +136,34 @@ export const WHATSAPP_TEMPLATES = {
   },
 
   [MESSAGE_TYPES.FOLLOWUP_REMINDER]: {
-    // Official requirement Section 3
+    // Official hospital follow-up reminder (Telugu)
     te: (d) =>
-      `నమస్కారం ${d.patientName || ''} గారు,\n\n` +
-      `శ్రీ రఘురామా హాస్పిటల్స్లో మీ డాక్టర్ సూచించిన తదుపరి సంప్రదింపు తేదీ ${d.formattedDate || d.followUpDate || ''}.\n\n` +
-      `డాక్టర్: ${d.doctorName || ''}\n\n` +
-      `దయచేసి మీ అపాయింట్మెంట్ను నిర్ధారించుకోవడానికి మా రిసెప్షన్ను సంప్రదించండి.\n\n` +
-      `ధన్యవాదాలు,\n\n` +
+      `నమస్కారం ${d.patientName || ''} గారు,
+` +
+      `శ్రీ రఘురామా హాస్పిటల్స్ లో మీ డాక్టర్ సూచించిన తదుపరి సంప్రదింపు తేదీ ${d.formattedDate || d.followUpDate || ''}.
+` +
+      `డాక్టర్: ${d.doctorName || ''}
+` +
+      `దయచేసి మీ అపాయింట్మెంట్‌ను నిర్ధారించుకోవడానికి మా రిసెప్షన్‌ను సంప్రదించండి.
+` +
+      `ధన్యవాదాలు,
+` +
       `శ్రీ రఘురామా హాస్పిటల్స్`,
 
-    // Official requirement Section 4
+    // Official hospital follow-up reminder (English)
     en: (d) =>
-      `Dear ${d.patientName || ''},\n\n` +
-      `As advised by your doctor, this is a reminder for your follow-up consultation at Sri Raghurama Hospitals.\n\n` +
-      `Doctor: ${d.doctorName || ''}\n\n` +
-      `Suggested Follow-up Date: ${d.formattedDate || d.followUpDate || ''}\n\n` +
-      `Please contact our reception to confirm your appointment.\n\n` +
-      `Thank you,\n\n` +
+      `Dear ${d.patientName || ''},
+` +
+      `As advised by your doctor, this is a reminder for your follow-up consultation at Sri Raghurama Hospitals.
+` +
+      `Doctor: ${d.doctorName || ''}
+` +
+      `Suggested Follow-up Date: ${d.formattedDate || d.followUpDate || ''}
+` +
+      `Please contact our reception to confirm your appointment.
+` +
+      `Thank you,
+` +
       `Sri Raghurama Hospitals`
   },
 
@@ -235,9 +246,29 @@ export function generateWhatsAppMessage({ type, lang = DEFAULT_LANGUAGE, data })
  * @returns {string} URL ready for window.open
  */
 export function buildWhatsAppUrl(phone, messageText) {
-  const cleanPhone = (phone || '').replace(/\D/g, '');
-  const encodedText = encodeURIComponent(messageText);
-  return `https://wa.me/91${cleanPhone}?text=${encodedText}`;
+  const mobile = normalizeIndianMobile(phone);
+  if (!mobile) {
+    throw new Error('A valid 10-digit Indian mobile number is required to open WhatsApp.');
+  }
+  return `https://wa.me/91${mobile}?text=${encodeURIComponent(messageText || '')}`;
+}
+
+/**
+ * Normalise an Indian mobile number: strips spaces, +, dashes, a leading 0 or 91.
+ * Returns the 10-digit number, or '' when it is not a valid Indian mobile number.
+ * @param {string} phone
+ */
+export function normalizeIndianMobile(phone) {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : '';
+}
+
+/** tel: link with +91 for a valid Indian mobile number, or '' when invalid. */
+export function buildTelUrl(phone) {
+  const mobile = normalizeIndianMobile(phone);
+  return mobile ? `tel:+91${mobile}` : '';
 }
 
 const LANGUAGE_PREF_KEY = 'srh_patient_language_prefs';

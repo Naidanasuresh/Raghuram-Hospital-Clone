@@ -3,7 +3,8 @@
  * Complete Receptionist Dashboard for Sri Raghurama Multi Speciality Hospital.
  * Fully responsive (mobile cards < 768px, desktop table >= 768px),
  * 1-tap call & WhatsApp triggers, sequential OPD token assignment,
- * walk-in patient registration, search/filters, and audit trail generation.
+ * walk-in patient registration, search/filters, doctor availability,
+ * follow-up management, and full audit logging.
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -15,17 +16,19 @@ import {
   updateAppointmentStatus,
   getFollowUpStats
 } from '../services';
-import DemoBanner from '../components/common/DemoBanner';
 import NoIndexMeta from '../components/common/NoIndexMeta';
 import AppointmentCard from '../components/reception/AppointmentCard';
 import AppointmentTable from '../components/reception/AppointmentTable';
 import DoctorQueueSummary from '../components/reception/DoctorQueueSummary';
 import AddWalkInModal from '../components/reception/AddWalkInModal';
+import CallPatientModal from '../components/reception/CallPatientModal';
+import CancelAppointmentModal from '../components/reception/CancelAppointmentModal';
 import DoctorAvailabilityManager from '../components/reception/DoctorAvailabilityManager';
 import PatientDetailsModal from '../components/common/PatientDetailsModal';
 import AppointmentWhatsAppModal from '../components/common/AppointmentWhatsAppModal';
 import UpcomingAppointmentsSection from '../components/reception/UpcomingAppointmentsSection';
 import FollowUpManagement from '../components/followup/FollowUpManagement';
+import AddFollowUpModal from '../components/followup/AddFollowUpModal';
 import {
   Search,
   Filter,
@@ -43,11 +46,17 @@ import {
   CalendarDays,
   ArrowRight,
   Users,
-  CalendarClock
+  CalendarClock,
+  Globe,
+  LogOut,
+  UserCheck,
+  XCircle,
+  X,
+  CreditCard
 } from 'lucide-react';
 
 export const ReceptionDashboardPage = ({ onNavigate }) => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   // Robust client local calendar date helper (prevents UTC timezone shift errors)
   const getLocalDateStr = (d = new Date()) => {
@@ -109,6 +118,7 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
   const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [isUpcomingOnly, setIsUpcomingOnly] = useState(false);
   const [viewMode, setViewMode] = useState('auto'); // 'auto', 'cards', 'table'
 
   // Active Tab: 'queue', 'availability', or 'followups'
@@ -119,6 +129,9 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
   const [selectedAppointmentForModal, setSelectedAppointmentForModal] = useState(null);
   const [selectedAppointmentForWhatsApp, setSelectedAppointmentForWhatsApp] = useState(null);
+  const [selectedAppointmentForCall, setSelectedAppointmentForCall] = useState(null);
+  const [selectedAppointmentForCancel, setSelectedAppointmentForCancel] = useState(null);
+  const [selectedAppointmentForFollowUp, setSelectedAppointmentForFollowUp] = useState(null);
 
   // Fetch initial data
   const fetchData = useCallback(async () => {
@@ -129,8 +142,8 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
         getDoctors({ includeInactive: true }),
         getFollowUpStats()
       ]);
-      setAppointments(aptsRes);
-      setDoctors(docsRes);
+      setAppointments(aptsRes || []);
+      setDoctors(docsRes || []);
       setFollowUpStats(fuStatsRes || { total: 0, dueToday: 0 });
     } catch (err) {
       console.error('Failed to load appointments & stats:', err);
@@ -190,7 +203,7 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
       }
     } catch (err) {
       console.error('Status update failed:', err);
-      showToast('⚠️ Could not update appointment status. Please try again.');
+      showToast(`⚠️ ${err.message || 'Could not update status. Please try again.'}`);
     } finally {
       setIsUpdatingId(null);
     }
@@ -229,7 +242,22 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
       );
     } catch (err) {
       console.error('Walk-in creation failed:', err);
-      showToast('⚠️ Failed to register walk-in patient.');
+      showToast(`⚠️ ${err.message || 'Failed to register walk-in patient.'}`);
+      throw err;
+    }
+  };
+
+  // Logout handler
+  const handleLogout = async () => {
+    try {
+      await logout();
+      if (onNavigate) {
+        onNavigate('/staff/login');
+      } else {
+        window.location.href = '/staff/login';
+      }
+    } catch (err) {
+      console.error('Logout failed:', err);
     }
   };
 
@@ -241,7 +269,8 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
       const nameMatch = apt.patientName?.toLowerCase().includes(q);
       const phoneMatch = apt.phone?.replace(/\D/g, '').includes(q);
       const refMatch = apt.ref?.toLowerCase().includes(q);
-      if (!nameMatch && !phoneMatch && !refMatch) return false;
+      const docMatch = apt.doctorName?.toLowerCase().includes(q);
+      if (!nameMatch && !phoneMatch && !refMatch && !docMatch) return false;
     }
 
     // Doctor filter
@@ -249,14 +278,25 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
       return false;
     }
 
-    // Date filter (empty string means "All Scheduled Dates")
-    if (selectedDate && apt.date !== selectedDate) {
-      return false;
+    // Upcoming only filter
+    if (isUpcomingOnly) {
+      if (apt.date <= todayStr || apt.status === 'Cancelled') return false;
+    } else {
+      // Date filter (empty string means "All Scheduled Dates")
+      if (selectedDate && apt.date !== selectedDate) {
+        return false;
+      }
     }
 
     // Status filter
-    if (selectedStatus && apt.status !== selectedStatus) {
-      return false;
+    if (selectedStatus) {
+      if (selectedStatus === 'PendingConfirmation') {
+        if (apt.status !== 'New' && apt.status !== 'Called') return false;
+      } else if (selectedStatus === 'VisitedCompleted') {
+        if (apt.status !== 'Visited' && apt.status !== 'Completed') return false;
+      } else if (apt.status !== selectedStatus) {
+        return false;
+      }
     }
 
     return true;
@@ -269,16 +309,34 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
     .filter((a) => a.date > todayStr && a.status !== 'Cancelled')
     .sort((a, b) => a.date.localeCompare(b.date) || (a.slot || '').localeCompare(b.slot || ''));
 
-  // Today stats overview
-  const totalToday = todayAppointments.length;
-  const confirmedToday = todayAppointments.filter((a) => a.status === 'Confirmed' || a.status === 'Visited').length;
-  const newRequestsToday = todayAppointments.filter((a) => a.status === 'New').length;
-  const visitedToday = todayAppointments.filter((a) => a.status === 'Visited').length;
+  // Seven exact summary metrics required by Prompt Section 3
+  const summaryTodayQueue = todayAppointments.length;
+  const summaryTomorrowBookings = tomorrowAppointments.length;
+  const summaryPendingConfirmation = appointments.filter(
+    (a) => a.status === 'New' || a.status === 'Called'
+  ).length;
+  const summaryConfirmed = appointments.filter(
+    (a) => a.status === 'Confirmed'
+  ).length;
+  const summaryCompleted = appointments.filter(
+    (a) => a.status === 'Visited' || a.status === 'Completed'
+  ).length;
+  const summaryCancelled = appointments.filter(
+    (a) => a.status === 'Cancelled'
+  ).length;
+  const summaryAllScheduled = appointments.length;
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setSelectedDoctorId('');
+    setSelectedStatus('');
+    setIsUpcomingOnly(false);
+    setSelectedDate(todayStr);
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2] dark:bg-[#141312] text-[#2A2A2E] dark:text-[#EDEBE6]">
       <NoIndexMeta />
-      <DemoBanner onNavigate={onNavigate} />
 
       {/* Floating Success Toast */}
       {toastMessage && (
@@ -288,51 +346,84 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* Main Reception App Bar */}
-      <header className="bg-white dark:bg-[#1E1C1A] border-b border-[#E7E3DC] dark:border-[#2E2A27] px-4 sm:px-6 py-3.5 shrink-0 shadow-soft-sm">
+      {/* ==================================================================== */}
+      {/* 2. RECEPTIONIST APP HEADER                                            */}
+      {/* Displays: Logo, Sri Raghurama Hospitals, OPD Reception Desk,          */}
+      {/* Account name & role, Refresh, +Add Walk-in, Public Site, Logout      */}
+      {/* ==================================================================== */}
+      <header className="bg-white dark:bg-[#1E1C1A] border-b border-[#E7E3DC] dark:border-[#2E2A27] px-3.5 sm:px-6 py-3 shrink-0 shadow-soft-sm sticky top-0 z-40">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           
+          {/* Hospital Identity & OPD Reception Desk */}
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-center p-1.5 shrink-0 shadow-soft-sm">
               <img
                 src="/images/hospital/logo.png"
-                alt="Sri Raghurama Logo"
+                alt="Sri Raghurama Hospitals Logo"
                 className="w-full h-full object-contain"
               />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="font-serif font-bold text-base sm:text-lg text-[#1C1917] dark:text-[#EDEBE6] leading-tight">
-                  OPD Reception Desk
+                <h1 className="font-serif font-bold text-sm sm:text-base text-[#1C1917] dark:text-[#EDEBE6] leading-tight">
+                  Sri Raghurama Hospitals
                 </h1>
-                <span className="text-[10px] font-bold bg-[#B8643C] text-white px-2 py-0.5 rounded uppercase">
-                  Reception
+                <span className="text-[10px] font-bold bg-[#B8643C] text-white px-2 py-0.5 rounded uppercase tracking-wider">
+                  OPD Reception Desk
                 </span>
               </div>
-              <p className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                Sri Raghurama Multi Speciality Hospital • Prathipadu (near Kakinada)
+              <p className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF] flex items-center gap-1.5">
+                <span>Prathipadu, Andhra Pradesh</span>
+                <span className="text-stone-300 dark:text-stone-700">•</span>
+                <span className="font-semibold text-[#1C1917] dark:text-[#EDEBE6]">
+                  {user?.name || user?.username || 'Receptionist'} (Reception Desk)
+                </span>
               </p>
             </div>
           </div>
 
-          {/* Top Quick Actions */}
-          <div className="flex items-center gap-2.5 ml-auto">
+          {/* Quick Header Actions: Refresh, +Add Walk-in, Public Site, Logout */}
+          <div className="flex items-center gap-2 ml-auto flex-wrap">
+            {/* Refresh Button */}
             <button
               type="button"
               onClick={fetchData}
-              title="Refresh queue"
-              className="p-2.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-white dark:bg-[#24221F] hover:bg-[#FAF7F2] text-[#6B6A72] hover:text-[#1C1917] dark:hover:text-white transition-all shadow-soft-sm cursor-pointer"
+              title="Refresh queue and statistics"
+              className="p-2 sm:p-2.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] hover:bg-stone-200 dark:hover:bg-stone-800 text-[#6B6A72] hover:text-[#1C1917] dark:hover:text-white transition-all shadow-soft-sm cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#B8643C]' : ''}`} />
             </button>
 
+            {/* Add Walk-in Patient Button */}
             <button
               type="button"
               onClick={() => setIsWalkInModalOpen(true)}
-              className="min-h-[44px] btn-premium-accent inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold shadow-soft cursor-pointer"
+              className="min-h-[38px] btn-premium-accent inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold shadow-soft cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              <span>+ Add Walk-In Patient</span>
+              <span>+ Add Walk-In</span>
+            </button>
+
+            {/* Public Site Navigation */}
+            <button
+              type="button"
+              onClick={() => onNavigate ? onNavigate('/') : (window.location.href = '/')}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-white dark:bg-[#24221F] hover:bg-[#FAF7F2] dark:hover:bg-[#2E2A27] text-stone-700 dark:text-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Navigate to Sri Raghurama Public Website"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#B8643C]" />
+              <span className="hidden sm:inline">Public Site</span>
+            </button>
+
+            {/* Logout Button */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Log out of receptionist session"
+            >
+              <LogOut className="w-3.5 h-3.5 text-rose-600" />
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
 
@@ -408,98 +499,217 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
           <FollowUpManagement userRole="receptionist" showToast={showToast} />
         ) : (
           <>
-            {/* Metric Quick Counter Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            {/* ==================================================================== */}
+            {/* 3. OPD QUEUE: ALL 7 DASHBOARD SUMMARY CARDS (Prompt Section 3)      */}
+            {/* Display: Today's Queue, Tomorrow's Bookings, Pending Confirmation,   */}
+            {/* Confirmed Appointments, Completed Consultations, Cancelled, All      */}
+            {/* ==================================================================== */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+              
+              {/* 1. Today's Queue */}
               <button
                 type="button"
-                onClick={() => setSelectedDate(todayStr)}
+                onClick={() => {
+                  setSelectedDate(todayStr);
+                  setIsUpcomingOnly(false);
+                  setSelectedStatus('');
+                }}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  selectedDate === todayStr
-                    ? 'bg-amber-50/60 dark:bg-amber-950/20 border-[#B8643C] shadow-soft'
-                    : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]/50'
+                  selectedDate === todayStr && !isUpcomingOnly && !selectedStatus
+                    ? 'bg-amber-50/80 dark:bg-amber-950/30 border-[#B8643C] ring-2 ring-[#B8643C]/20 shadow-soft-sm'
+                    : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]/60'
                 }`}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF] flex items-center justify-between">
-                  <span>Today's Queue</span>
-                  {selectedDate === todayStr && (
+                  <span>Today&apos;s Queue</span>
+                  {selectedDate === todayStr && !isUpcomingOnly && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#B8643C]"></span>
                   )}
                 </span>
                 <p className="font-serif text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#EDEBE6] mt-0.5">
-                  {totalToday}
+                  {summaryTodayQueue}
                 </p>
                 <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                  {todayAppointments.filter(a => a.status === 'New').length} new • {todayAppointments.filter(a => a.status === 'Confirmed').length} confirmed
+                  Active OPD Queue
                 </span>
               </button>
 
+              {/* 2. Tomorrow's Bookings */}
               <button
                 type="button"
-                onClick={() => setSelectedDate(tomorrowStr)}
+                onClick={() => {
+                  setSelectedDate(tomorrowStr);
+                  setIsUpcomingOnly(false);
+                  setSelectedStatus('');
+                }}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  selectedDate === tomorrowStr
-                    ? 'bg-sky-50/60 dark:bg-sky-950/20 border-sky-500 shadow-soft'
+                  selectedDate === tomorrowStr && !isUpcomingOnly && !selectedStatus
+                    ? 'bg-sky-50/80 dark:bg-sky-950/30 border-sky-500 ring-2 ring-sky-500/20 shadow-soft-sm'
                     : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-sky-400'
                 }`}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 flex items-center justify-between">
-                  <span>Tomorrow's Booked</span>
+                  <span>Tomorrow</span>
                   {selectedDate === tomorrowStr && (
                     <span className="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
                   )}
                 </span>
                 <p className="font-serif text-xl sm:text-2xl font-bold text-sky-800 dark:text-sky-200 mt-0.5">
-                  {tomorrowAppointments.length}
+                  {summaryTomorrowBookings}
                 </p>
                 <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                  {tomorrowAppointments.filter(a => a.status === 'New').length} pending confirmation
+                  Advance Bookings
                 </span>
               </button>
 
-              <div className="p-3 bg-white dark:bg-[#1E1C1A] border border-emerald-200 dark:border-emerald-900/40 rounded-xl shadow-soft">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                  Confirmed / Visited (Today)
-                </span>
-                <p className="font-serif text-xl sm:text-2xl font-bold text-emerald-800 dark:text-emerald-200 mt-0.5">
-                  {confirmedToday}
-                </p>
-                <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                  {visitedToday} completed consultation
-                </span>
-              </div>
-
+              {/* 3. Pending Confirmation */}
               <button
                 type="button"
-                onClick={() => setSelectedDate('')}
+                onClick={() => {
+                  setSelectedStatus('PendingConfirmation');
+                  setIsUpcomingOnly(false);
+                }}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  selectedDate === ''
-                    ? 'bg-purple-50/60 dark:bg-purple-950/20 border-purple-500 shadow-soft'
+                  selectedStatus === 'PendingConfirmation'
+                    ? 'bg-amber-100/70 dark:bg-amber-950/50 border-amber-600 ring-2 ring-amber-500/20 shadow-soft-sm'
+                    : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-amber-400'
+                }`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center justify-between">
+                  <span>Pending Conf.</span>
+                  {selectedStatus === 'PendingConfirmation' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
+                  )}
+                </span>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-amber-900 dark:text-amber-200 mt-0.5">
+                  {summaryPendingConfirmation}
+                </p>
+                <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  New / Called
+                </span>
+              </button>
+
+              {/* 4. Confirmed Appointments */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStatus('Confirmed');
+                  setIsUpcomingOnly(false);
+                }}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  selectedStatus === 'Confirmed'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-600 ring-2 ring-emerald-500/20 shadow-soft-sm'
+                    : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-emerald-400'
+                }`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
+                  <span>Confirmed</span>
+                  {selectedStatus === 'Confirmed' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                  )}
+                </span>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-emerald-900 dark:text-emerald-200 mt-0.5">
+                  {summaryConfirmed}
+                </p>
+                <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  Tokens Assigned
+                </span>
+              </button>
+
+              {/* 5. Completed Consultations */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStatus('VisitedCompleted');
+                  setIsUpcomingOnly(false);
+                }}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  selectedStatus === 'VisitedCompleted'
+                    ? 'bg-blue-50/80 dark:bg-blue-950/30 border-blue-600 ring-2 ring-blue-500/20 shadow-soft-sm'
+                    : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-blue-400'
+                }`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300 flex items-center justify-between">
+                  <span>Completed</span>
+                  {selectedStatus === 'VisitedCompleted' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                  )}
+                </span>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-blue-900 dark:text-blue-200 mt-0.5">
+                  {summaryCompleted}
+                </p>
+                <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  Visited Doctor
+                </span>
+              </button>
+
+              {/* 6. Cancelled Appointments */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStatus('Cancelled');
+                  setIsUpcomingOnly(false);
+                }}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  selectedStatus === 'Cancelled'
+                    ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-600 ring-2 ring-rose-500/20 shadow-soft-sm'
+                    : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-rose-400'
+                }`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300 flex items-center justify-between">
+                  <span>Cancelled</span>
+                  {selectedStatus === 'Cancelled' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
+                  )}
+                </span>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-rose-900 dark:text-rose-200 mt-0.5">
+                  {summaryCancelled}
+                </p>
+                <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  With Cancellation Log
+                </span>
+              </button>
+
+              {/* 7. All Scheduled Appointments */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDate('');
+                  setIsUpcomingOnly(false);
+                  setSelectedStatus('');
+                }}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  selectedDate === '' && !isUpcomingOnly && !selectedStatus
+                    ? 'bg-purple-50/80 dark:bg-purple-950/30 border-purple-600 ring-2 ring-purple-500/20 shadow-soft-sm'
                     : 'bg-white dark:bg-[#1E1C1A] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-purple-400'
                 }`}
               >
-                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300 flex items-center justify-between">
-                  <span>All Scheduled Dates</span>
-                  {selectedDate === '' && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-800 dark:text-purple-300 flex items-center justify-between">
+                  <span>All Scheduled</span>
+                  {selectedDate === '' && !isUpcomingOnly && !selectedStatus && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600"></span>
                   )}
                 </span>
-                <p className="font-serif text-xl sm:text-2xl font-bold text-purple-800 dark:text-purple-200 mt-0.5">
-                  {appointments.length}
+                <p className="font-serif text-xl sm:text-2xl font-bold text-purple-900 dark:text-purple-200 mt-0.5">
+                  {summaryAllScheduled}
                 </p>
                 <span className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                  {upcomingAppointments.length} future appointments
+                  Total In System
                 </span>
               </button>
+
             </div>
 
-            {/* 1. Doctor Availability & Queue Strip */}
+            {/* Doctor Consultation Queue Strip */}
             <DoctorQueueSummary
               doctors={doctors}
               appointments={selectedDate ? appointments.filter((a) => a.date === selectedDate) : appointments}
               selectedDoctorId={selectedDoctorId}
               onSelectDoctor={(docId) => setSelectedDoctorId(docId)}
               dateLabel={
-                selectedDate === todayStr
+                isUpcomingOnly
+                  ? 'Upcoming Dates'
+                  : selectedDate === todayStr
                   ? 'Today'
                   : selectedDate === tomorrowStr
                   ? 'Tomorrow'
@@ -510,12 +720,12 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
             />
 
             {/* Notice Banner: If on Today and appointments exist for Tomorrow */}
-            {selectedDate === todayStr && tomorrowAppointments.length > 0 && (
+            {selectedDate === todayStr && !isUpcomingOnly && tomorrowAppointments.length > 0 && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 sm:px-4 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/50 rounded-xl text-xs text-sky-900 dark:text-sky-200 shadow-soft-sm">
                 <div className="flex items-center gap-2.5">
                   <div className="w-2 h-2 rounded-full bg-sky-500 shrink-0 animate-pulse" />
                   <span>
-                    Notice: <strong>{tomorrowAppointments.length} appointment{tomorrowAppointments.length > 1 ? 's are' : ' is'}</strong> already booked for <strong>Tomorrow ({formatDateDisplay(tomorrowStr)})</strong>.
+                    Notice: <strong>{tomorrowAppointments.length} appointment{tomorrowAppointments.length > 1 ? 's are' : ' is'}</strong> booked for <strong>Tomorrow ({formatDateDisplay(tomorrowStr)})</strong>.
                   </span>
                 </div>
                 <button
@@ -523,42 +733,13 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                   onClick={() => setSelectedDate(tomorrowStr)}
                   className="inline-flex items-center gap-1.5 font-bold text-sky-700 dark:text-sky-300 hover:text-sky-900 hover:underline cursor-pointer shrink-0 ml-auto sm:ml-0"
                 >
-                  <span>Switch to Tomorrow's Queue</span>
+                  <span>Switch to Tomorrow&apos;s Queue</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
 
-            {/* Notice Banner: If 0 results for currently selected date but appointments exist on other dates */}
-            {selectedDate && filteredAppointments.length === 0 && appointments.length > 0 && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 sm:px-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-xl text-xs text-amber-900 dark:text-amber-200 shadow-soft-sm">
-                <div className="flex items-center gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span>
-                    No appointments on <strong>{formatDateDisplay(selectedDate)}</strong> matching current filters. Total <strong>{appointments.length}</strong> appointments exist across all dates.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate('')}
-                    className="font-bold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
-                  >
-                    View All Dates ({appointments.length})
-                  </button>
-                  <span className="text-stone-300 dark:text-stone-700">•</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(todayStr)}
-                    className="font-bold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
-                  >
-                    Reset to Today ({todayAppointments.length})
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 2. Search & Filter Bar */}
+            {/* Search & Filter Bar */}
             <div className="bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] rounded-xl p-3.5 sm:p-4 shadow-soft space-y-3">
               
               {/* Quick Date Presets Row */}
@@ -571,16 +752,19 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
 
                   <button
                     type="button"
-                    onClick={() => setSelectedDate(todayStr)}
+                    onClick={() => {
+                      setSelectedDate(todayStr);
+                      setIsUpcomingOnly(false);
+                    }}
                     className={`min-h-[36px] px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
-                      selectedDate === todayStr
+                      selectedDate === todayStr && !isUpcomingOnly
                         ? 'bg-[#1C1917] text-white dark:bg-[#FAF7F2] dark:text-[#1C1917] border-transparent shadow-soft-sm'
                         : 'bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] dark:text-[#9BA3AF] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]'
                     }`}
                   >
                     <span>Today</span>
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      selectedDate === todayStr ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
+                      selectedDate === todayStr && !isUpcomingOnly ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
                     }`}>
                       {todayAppointments.length}
                     </span>
@@ -588,16 +772,19 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
 
                   <button
                     type="button"
-                    onClick={() => setSelectedDate(tomorrowStr)}
+                    onClick={() => {
+                      setSelectedDate(tomorrowStr);
+                      setIsUpcomingOnly(false);
+                    }}
                     className={`min-h-[36px] px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
-                      selectedDate === tomorrowStr
+                      selectedDate === tomorrowStr && !isUpcomingOnly
                         ? 'bg-[#1C1917] text-white dark:bg-[#FAF7F2] dark:text-[#1C1917] border-transparent shadow-soft-sm'
                         : 'bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] dark:text-[#9BA3AF] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]'
                     }`}
                   >
                     <span>Tomorrow</span>
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      selectedDate === tomorrowStr ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
+                      selectedDate === tomorrowStr && !isUpcomingOnly ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
                     }`}>
                       {tomorrowAppointments.length}
                     </span>
@@ -605,16 +792,39 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
 
                   <button
                     type="button"
-                    onClick={() => setSelectedDate('')}
+                    onClick={() => {
+                      setIsUpcomingOnly(true);
+                      setSelectedDate('');
+                    }}
                     className={`min-h-[36px] px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
-                      selectedDate === ''
+                      isUpcomingOnly
+                        ? 'bg-[#1C1917] text-white dark:bg-[#FAF7F2] dark:text-[#1C1917] border-transparent shadow-soft-sm'
+                        : 'bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] dark:text-[#9BA3AF] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]'
+                    }`}
+                  >
+                    <span>Upcoming</span>
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      isUpcomingOnly ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
+                    }`}>
+                      {upcomingAppointments.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate('');
+                      setIsUpcomingOnly(false);
+                    }}
+                    className={`min-h-[36px] px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
+                      selectedDate === '' && !isUpcomingOnly
                         ? 'bg-[#1C1917] text-white dark:bg-[#FAF7F2] dark:text-[#1C1917] border-transparent shadow-soft-sm'
                         : 'bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] dark:text-[#9BA3AF] border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]'
                     }`}
                   >
                     <span>All Dates</span>
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      selectedDate === '' ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
+                      selectedDate === '' && !isUpcomingOnly ? 'bg-[#B8643C] text-white' : 'bg-[#E7E3DC] dark:bg-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]'
                     }`}>
                       {appointments.length}
                     </span>
@@ -624,21 +834,21 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                 <div className="flex items-center gap-1.5 text-[11px] text-[#6B6A72] dark:text-[#9BA3AF]">
                   <span>Viewing:</span>
                   <span className="font-bold text-[#1C1917] dark:text-[#EDEBE6]">
-                    {formatDateDisplay(selectedDate)}
+                    {isUpcomingOnly ? 'Upcoming Future Dates' : formatDateDisplay(selectedDate)}
                   </span>
                 </div>
               </div>
               
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
                 
-                {/* Search Input (Name, Phone, Ref) */}
+                {/* Search Input (Name, Phone, Ref, Doctor) */}
                 <div className="sm:col-span-4 relative">
                   <Search className="w-4 h-4 text-[#6B6A72] absolute left-3 top-3.5" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search patient name, phone, or ref..."
+                    placeholder="Search patient, phone, ref, doctor..."
                     className="w-full text-xs pl-9 pr-3 py-2.5 min-h-[44px] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] focus:outline-none focus:ring-2 focus:ring-[#B8643C]/20 focus:border-[#B8643C]"
                   />
                 </div>
@@ -667,10 +877,12 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                     className="w-full text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] focus:outline-none focus:ring-2 focus:ring-[#B8643C]/20 focus:border-[#B8643C] cursor-pointer"
                   >
                     <option value="">All Appointment Statuses</option>
+                    <option value="PendingConfirmation">Pending Confirmation (New/Called)</option>
                     <option value="New">New Requests</option>
                     <option value="Called">Called Patients</option>
                     <option value="Confirmed">Confirmed (Tokens Issued)</option>
-                    <option value="Visited">Visited / Consulted</option>
+                    <option value="Visited">Visited</option>
+                    <option value="VisitedCompleted">Visited / Completed</option>
                     <option value="Cancelled">Cancelled</option>
                     <option value="NoShow">No Show</option>
                   </select>
@@ -681,7 +893,10 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                   <input
                     type="date"
                     value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedDate(e.target.value);
+                      setIsUpcomingOnly(false);
+                    }}
                     title="Custom calendar date"
                     className="w-full text-xs px-2.5 py-2.5 min-h-[44px] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] focus:outline-none focus:ring-2 focus:ring-[#B8643C]/20 focus:border-[#B8643C]"
                   />
@@ -700,7 +915,7 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
               </div>
 
               {/* Active Filter Clear Tags */}
-              {(searchQuery || selectedDoctorId || selectedStatus || selectedDate !== todayStr) && (
+              {(searchQuery || selectedDoctorId || selectedStatus || isUpcomingOnly || selectedDate !== todayStr) && (
                 <div className="flex items-center gap-2 pt-2 border-t border-[#E7E3DC]/60 dark:border-[#2E2A27] flex-wrap text-xs">
                   <span className="text-[#6B6A72] dark:text-[#9BA3AF] text-[11px] font-medium">Active filters:</span>
                   {searchQuery && (
@@ -718,50 +933,46 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                       Status: {selectedStatus}
                     </span>
                   )}
-                  {selectedDate !== todayStr && (
+                  {isUpcomingOnly && (
+                    <span className="bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] px-2 py-0.5 rounded text-[11px]">
+                      Upcoming Only
+                    </span>
+                  )}
+                  {!isUpcomingOnly && selectedDate !== todayStr && (
                     <span className="bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] px-2 py-0.5 rounded text-[11px]">
                       Date: {formatDateDisplay(selectedDate)}
                     </span>
                   )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setSelectedDoctorId('');
-                      setSelectedStatus('');
-                      setSelectedDate(todayStr);
-                    }}
-                    className="text-xs font-semibold text-[#B8643C] hover:underline ml-1 cursor-pointer"
+                    onClick={clearAllFilters}
+                    className="text-xs font-semibold text-[#B8643C] hover:underline ml-1 cursor-pointer inline-flex items-center gap-1"
                   >
-                    Reset to Today's Default
+                    <X className="w-3 h-3" />
+                    <span>Clear All Filters</span>
                   </button>
                 </div>
               )}
 
             </div>
 
-            {/* 3. Appointment List Header & View Switcher */}
+            {/* Appointment List Header & View Switcher */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="font-serif text-lg sm:text-xl font-bold text-[#1C1917] dark:text-[#EDEBE6]">
-                  Appointments Queue – {formatDateDisplay(selectedDate)}
+                  Appointments Queue – {isUpcomingOnly ? 'Upcoming Dates' : formatDateDisplay(selectedDate)}
                 </h2>
                 <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] text-[#1C1917] dark:text-[#EDEBE6]">
                   {filteredAppointments.length} {filteredAppointments.length === 1 ? 'appointment' : 'appointments'}
                 </span>
-                {selectedDate === todayStr && (
+                {!isUpcomingOnly && selectedDate === todayStr && (
                   <span className="text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 px-2 py-0.5 rounded">
                     Today
                   </span>
                 )}
-                {selectedDate === tomorrowStr && (
+                {!isUpcomingOnly && selectedDate === tomorrowStr && (
                   <span className="text-[10px] font-bold uppercase bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 px-2 py-0.5 rounded">
                     Tomorrow
-                  </span>
-                )}
-                {selectedDate === '' && (
-                  <span className="text-[10px] font-bold uppercase bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 px-2 py-0.5 rounded">
-                    All Dates
                   </span>
                 )}
               </div>
@@ -797,7 +1008,7 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
               </div>
             </div>
 
-            {/* 4. Appointments Content */}
+            {/* Appointments Content */}
             {filteredAppointments.length === 0 ? (
               <div className="bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] rounded-xl p-10 text-center space-y-3 shadow-soft">
                 <div className="w-12 h-12 rounded-full bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-center mx-auto text-[#6B6A72]">
@@ -811,14 +1022,23 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                     No appointment records matched your current search or filter criteria. Try clearing filters or register a walk-in patient.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsWalkInModalOpen(true)}
-                  className="btn-premium-accent px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Add Walk-In Patient</span>
-                </button>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] hover:bg-stone-200 cursor-pointer"
+                  >
+                    Clear Filters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsWalkInModalOpen(true)}
+                    className="btn-premium-accent px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Add Walk-In Patient</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <>
@@ -832,6 +1052,8 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                       isUpdating={isUpdatingId === apt.id}
                       onViewDetails={(appointment) => setSelectedAppointmentForModal(appointment)}
                       onOpenWhatsApp={(appointment) => setSelectedAppointmentForWhatsApp(appointment)}
+                      onCallPatient={(appointment) => setSelectedAppointmentForCall(appointment)}
+                      onCancelAppointment={(appointment) => setSelectedAppointmentForCancel(appointment)}
                     />
                   ))}
                 </div>
@@ -844,17 +1066,22 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
                     isUpdatingId={isUpdatingId}
                     onViewDetails={(appointment) => setSelectedAppointmentForModal(appointment)}
                     onOpenWhatsApp={(appointment) => setSelectedAppointmentForWhatsApp(appointment)}
+                    onCallPatient={(appointment) => setSelectedAppointmentForCall(appointment)}
+                    onCancelAppointment={(appointment) => setSelectedAppointmentForCancel(appointment)}
                   />
                 </div>
               </>
             )}
 
-            {/* 5. Upcoming Appointments (Tomorrow & Future Scheduled Dates) */}
+            {/* Upcoming Appointments (Tomorrow & Future Scheduled Dates) */}
             <UpcomingAppointmentsSection
               upcomingAppointments={upcomingAppointments}
               todayStr={todayStr}
               tomorrowStr={tomorrowStr}
-              onSelectDate={(targetDate) => setSelectedDate(targetDate)}
+              onSelectDate={(targetDate) => {
+                setSelectedDate(targetDate);
+                setIsUpcomingOnly(false);
+              }}
               onViewDetails={(appointment) => setSelectedAppointmentForModal(appointment)}
               onOpenWhatsApp={(appointment) => setSelectedAppointmentForWhatsApp(appointment)}
             />
@@ -869,6 +1096,11 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
         appointment={selectedAppointmentForModal}
         onClose={() => setSelectedAppointmentForModal(null)}
         onOpenWhatsApp={(appointment) => setSelectedAppointmentForWhatsApp(appointment)}
+        onCallPatient={(appointment) => setSelectedAppointmentForCall(appointment)}
+        onCreateFollowUp={(appointment) => {
+          setSelectedAppointmentForModal(null);
+          setSelectedAppointmentForFollowUp(appointment);
+        }}
         onStatusChange={(id, newStatus, notes) => {
           handleStatusChange(id, newStatus, notes);
           setSelectedAppointmentForModal((prev) =>
@@ -877,6 +1109,38 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
         }}
         userRole={user?.role || 'receptionist'}
         isUpdating={isUpdatingId === selectedAppointmentForModal?.id}
+      />
+
+      {/* Call Patient Logger Modal */}
+      <CallPatientModal
+        isOpen={!!selectedAppointmentForCall}
+        appointment={selectedAppointmentForCall}
+        onClose={() => setSelectedAppointmentForCall(null)}
+        onSuccess={(updatedApt, msg) => {
+          setAppointments((prev) =>
+            prev.map((a) => (a.id === updatedApt.id ? updatedApt : a))
+          );
+          if (selectedAppointmentForModal?.id === updatedApt.id) {
+            setSelectedAppointmentForModal(updatedApt);
+          }
+          showToast(`✓ ${msg}`);
+        }}
+      />
+
+      {/* Cancel Appointment with Reason Modal */}
+      <CancelAppointmentModal
+        isOpen={!!selectedAppointmentForCancel}
+        appointment={selectedAppointmentForCancel}
+        onClose={() => setSelectedAppointmentForCancel(null)}
+        onSuccess={(updatedApt, msg) => {
+          setAppointments((prev) =>
+            prev.map((a) => (a.id === updatedApt.id ? updatedApt : a))
+          );
+          if (selectedAppointmentForModal?.id === updatedApt.id) {
+            setSelectedAppointmentForModal(updatedApt);
+          }
+          showToast(`✓ ${msg}`);
+        }}
       />
 
       {/* Walk-in Registration Modal */}
@@ -892,6 +1156,19 @@ export const ReceptionDashboardPage = ({ onNavigate }) => {
         isOpen={!!selectedAppointmentForWhatsApp}
         appointment={selectedAppointmentForWhatsApp}
         onClose={() => setSelectedAppointmentForWhatsApp(null)}
+      />
+
+      {/* Add Follow-Up Modal triggered directly from patient details */}
+      <AddFollowUpModal
+        isOpen={!!selectedAppointmentForFollowUp}
+        initialAppointment={selectedAppointmentForFollowUp}
+        doctors={doctors}
+        onClose={() => setSelectedAppointmentForFollowUp(null)}
+        onSuccess={(newFollowUp) => {
+          showToast(`✓ Follow-up recommendation recorded for ${newFollowUp.patientName}!`);
+          setActiveTab('followups');
+          fetchData();
+        }}
       />
 
     </div>

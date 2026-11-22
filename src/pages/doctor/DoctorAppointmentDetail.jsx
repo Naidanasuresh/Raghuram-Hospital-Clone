@@ -237,9 +237,9 @@ export const DoctorAppointmentDetail = ({ doctor, appointmentId }) => {
             {patient ? (
               <>
                 <InfoRow label="Name">{patient.title} {patient.fullName}</InfoRow>
-                <InfoRow label="Date of birth">{formatDate(patient.dateOfBirth)} ({patientAge(patient)})</InfoRow>
+                <InfoRow label="Date of birth">{patient.dateOfBirth ? `${formatDate(patient.dateOfBirth)} (${patientAge(patient)})` : `Not recorded (age ${patientAge(patient)})`}</InfoRow>
                 <InfoRow label="Gender">{patient.gender}</InfoRow>
-                <InfoRow label="Marital status">{patient.maritalStatus}</InfoRow>
+                <InfoRow label="Marital status">{patient.maritalStatus || "Not recorded"}</InfoRow>
                 <InfoRow label="Mobile">+91 {patient.mobile}</InfoRow>
                 <InfoRow label="Address">{patient.address} – {patient.pincode}</InfoRow>
               </>

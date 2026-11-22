@@ -2,12 +2,13 @@
 // DEMO payment gateway. Only predefined test instruments are accepted, nothing is charged,
 // and only masked instrument details are stored.
 
-import { list, insert } from './storage';
+import { list, insert, write } from './storage';
 import { newTransactionId } from './ids';
 import { getAppointment, refreshHold, markPaid, STATUS } from './appointments';
-import { COUPONS, TEST_CARDS, TEST_CARD_OTP, TEST_UPI_IDS, NET_BANKS } from '../../data/portal/billing';
+import { COUPONS as DEFAULT_COUPONS, TEST_CARDS, TEST_CARD_OTP, TEST_UPI_IDS, NET_BANKS } from '../../data/portal/billing';
 
 const KEY = 'transactions';
+const COUPON_KEY = 'coupons';
 
 export const METHOD_LABELS = {
   credit: 'Credit Card',
@@ -16,13 +17,86 @@ export const METHOD_LABELS = {
   netbanking: 'Net Banking',
 };
 
+export const getCoupons = () => {
+  const stored = list(COUPON_KEY);
+  if (stored && stored.length > 0) return stored;
+  write(COUPON_KEY, DEFAULT_COUPONS);
+  return DEFAULT_COUPONS;
+};
+
+export const saveCoupon = (couponData) => {
+  const coupons = [...getCoupons()];
+  const code = (couponData.code || '').trim().toUpperCase();
+  if (!code || !/^[A-Z0-9_-]{2,20}$/.test(code)) {
+    throw new Error('Coupon code must be 2-20 uppercase letters, numbers, or dashes.');
+  }
+  if (!['percent', 'flat'].includes(couponData.type)) {
+    throw new Error('Coupon type must be "flat" or "percent".');
+  }
+  const value = Number(couponData.value);
+  if (isNaN(value) || value <= 0) {
+    throw new Error('Discount value must be greater than 0.');
+  }
+  if (couponData.type === 'percent' && value > 100) {
+    throw new Error('Percentage discount cannot exceed 100%.');
+  }
+
+  const existingIdx = coupons.findIndex((c) => c.code === code);
+  const now = new Date().toISOString();
+  const couponRecord = {
+    code,
+    type: couponData.type,
+    value,
+    appliesTo: couponData.appliesTo || 'total',
+    minAmount: couponData.minAmount ? Number(couponData.minAmount) : 0,
+    maxDiscount: couponData.maxDiscount ? Number(couponData.maxDiscount) : null,
+    firstVisitOnly: Boolean(couponData.firstVisitOnly),
+    description: couponData.description?.trim() || `${couponData.type === 'percent' ? `${value}%` : `₹${value}`} discount coupon`,
+    active: couponData.active !== undefined ? Boolean(couponData.active) : true,
+    updatedAt: now,
+  };
+
+  if (existingIdx >= 0) {
+    coupons[existingIdx] = { ...coupons[existingIdx], ...couponRecord };
+  } else {
+    couponRecord.createdAt = now;
+    coupons.push(couponRecord);
+  }
+
+  write(COUPON_KEY, coupons);
+  return couponRecord;
+};
+
+export const deleteCoupon = (code) => {
+  const normCode = (code || '').trim().toUpperCase();
+  const coupons = getCoupons();
+  const filtered = coupons.filter((c) => c.code !== normCode);
+  if (filtered.length === coupons.length) {
+    throw new Error(`Coupon with code "${code}" was not found.`);
+  }
+  write(COUPON_KEY, filtered);
+  return true;
+};
+
+export const toggleCouponActive = (code) => {
+  const normCode = (code || '').trim().toUpperCase();
+  const coupons = [...getCoupons()];
+  const found = coupons.find((c) => c.code === normCode);
+  if (!found) throw new Error(`Coupon with code "${code}" was not found.`);
+  found.active = !found.active;
+  found.updatedAt = new Date().toISOString();
+  write(COUPON_KEY, coupons);
+  return found;
+};
+
 const hasPriorPaidVisit = (appt) =>
   list('appointments').some((a) => a.uhid === appt.uhid && a.id !== appt.id && a.paymentStatus === 'paid');
 
 export const validateCoupon = (rawCode, appt) => {
   const code = (rawCode || '').trim().toUpperCase();
   if (!code) return { ok: false, error: 'Enter a coupon code.' };
-  const coupon = COUPONS.find((c) => c.code === code && c.active);
+  const coupons = getCoupons();
+  const coupon = coupons.find((c) => c.code === code && c.active);
   if (!coupon) return { ok: false, error: 'This coupon code is invalid or has expired.' };
   const subtotal = appt.fees.consultation + appt.fees.opd;
   if (coupon.minAmount && subtotal < coupon.minAmount) {

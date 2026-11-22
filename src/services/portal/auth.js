@@ -6,6 +6,7 @@ import { read, write, remove } from './storage';
 import { isValidMobile } from './patients';
 import { DOCTOR_ACCOUNTS } from '../../data/portal/doctorAccounts';
 import { getDoctor } from '../../data/portal/doctors';
+import { sha256Hex, hashesMatch } from './passwordHash';
 
 const OTP_KEY = 'otp_requests';
 const PATIENT_SESSION_KEY = 'patient_session';
@@ -57,17 +58,22 @@ export const setActiveUhid = (uhid) => {
 
 export const endPatientSession = () => remove(PATIENT_SESSION_KEY);
 
-// Doctor session.
-export const loginDoctor = (email, password) => {
+// Doctor session (demo authentication; password verified against a SHA-256 hash).
+export const loginDoctor = async (email, password) => {
   const account = DOCTOR_ACCOUNTS.find((a) => a.email.toLowerCase() === email.trim().toLowerCase());
-  if (!account || account.password !== password) throw new Error('Invalid email or password.');
+  const hash = await sha256Hex(password);
+  if (!account || !hashesMatch(hash, account.passwordHash)) throw new Error('Invalid email or password.');
+  const doctor = getDoctor(account.doctorId);
+  if (!doctor?.isActive) throw new Error('This doctor account is inactive. Please contact the hospital administrator.');
   write(DOCTOR_SESSION_KEY, { doctorId: account.doctorId, email: account.email, startedAt: new Date().toISOString() });
-  return getDoctor(account.doctorId);
+  return doctor;
 };
 
 export const getDoctorSession = () => {
   const session = read(DOCTOR_SESSION_KEY, null);
-  return session && getDoctor(session.doctorId) ? session : null;
+  if (!session) return null;
+  const doctor = getDoctor(session.doctorId);
+  return doctor ? { ...session, doctorId: doctor.id } : null;
 };
 
 export const logoutDoctor = () => remove(DOCTOR_SESSION_KEY);

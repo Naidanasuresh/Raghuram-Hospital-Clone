@@ -11,7 +11,6 @@ import {
   INITIAL_SERVICES,
   INITIAL_FACILITIES,
   INITIAL_STAFF,
-  INITIAL_APPOINTMENTS,
   INITIAL_AUDIT_LOG,
   INITIAL_SETTINGS
 } from './initialSeed';
@@ -27,7 +26,9 @@ const STORAGE_KEYS = {
   SETTINGS: 'srh_settings_v1',
   DOCTOR_AVAILABILITY: 'srh_doctor_availability_v1',
   FOLLOW_UPS: 'srh_follow_ups_v1',
-  REMINDER_HISTORY: 'srh_reminder_history_v1'
+  REMINDER_HISTORY: 'srh_reminder_history_v1',
+  COUPONS: 'srh_portal_v1_coupons',
+  PATIENTS: 'srh_portal_v1_patients'
 };
 
 // In-memory fallback if localStorage is disabled or throws
@@ -67,8 +68,10 @@ export const setItem = (key, value) => {
   if (hasLocalStorage) {
     try {
       window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Storage quota or privacy mode error
+    } catch (err) {
+      // Never let callers report success for a save that did not happen.
+      console.error(`Failed to save ${key}`, err);
+      throw new Error('Could not save changes: browser storage is full or unavailable.');
     }
   }
   memoryStorage[key] = value;
@@ -98,9 +101,8 @@ export const initializeStorageIfEmpty = () => {
   if (!getItem(STORAGE_KEYS.STAFF, null)) {
     setItem(STORAGE_KEYS.STAFF, INITIAL_STAFF);
   }
-  if (!getItem(STORAGE_KEYS.APPOINTMENTS, null)) {
-    setItem(STORAGE_KEYS.APPOINTMENTS, INITIAL_APPOINTMENTS);
-  }
+  // Appointments now live in the unified store (services/portal/appointments.js).
+  // The legacy key is no longer seeded with sample records; existing data is migrated, never deleted.
   if (!getItem(STORAGE_KEYS.AUDIT, null)) {
     setItem(STORAGE_KEYS.AUDIT, INITIAL_AUDIT_LOG);
   }

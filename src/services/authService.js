@@ -1,36 +1,48 @@
 /**
  * @file authService.js
- * Demo client-side authentication service for Sri Raghurama Hospital.
- * 
+ * Demo client-side staff authentication (Admin and Receptionist roles).
+ *
  * ⚠️ SECURITY DISCLAIMER:
- * This authentication is strictly for local prototype demonstration.
- * Credentials come from VITE_ environment variables which are bundled into
- * client-side code and are visible in browser developer tools.
- * NEVER present this authentication as production-secure.
- * Passwords are NEVER stored in localStorage or sessionStorage.
+ * This is demonstration-only authentication. Any check that runs in the browser can be
+ * bypassed, so it must never be presented as production-secure.
+ * - No plain-text passwords exist in the source code: only SHA-256 hashes (overridable via
+ *   VITE_DEMO_ADMIN_HASH / VITE_DEMO_RECEPTION_HASH). Hashes in a bundle are still visible.
+ * - Passwords are NEVER stored in localStorage or sessionStorage; sessions hold only the
+ *   username, role and display name.
+ * - Production must authenticate on a server and enforce roles server-side.
  */
 
-import { logAuditAction } from './mock/mockDataService';
+import { logAuditAction, getStaff } from './mock/mockDataService';
+import { sha256Hex, hashesMatch } from './portal/passwordHash';
 
 const AUTH_SESSION_KEY = 'srh_demo_auth_session_v1';
 
-// Read demo credentials from environment variables
-const parseEnvCredential = (envValue, defaultUser, defaultPass) => {
-  if (!envValue || !envValue.includes(':')) {
-    return { username: defaultUser, password: defaultPass };
-  }
-  const [username, ...rest] = envValue.split(':');
-  return { username: username.trim(), password: rest.join(':').trim() };
+// Staff accounts: username -> role + password hash (demo).
+const STAFF_ACCOUNTS = [
+  {
+    username: (import.meta.env.VITE_DEMO_ADMIN_USER || 'admin').toLowerCase(),
+    role: 'admin',
+    passwordHash: import.meta.env.VITE_DEMO_ADMIN_HASH || 'e86f78a8a3caf0b60d8e74e5942aa6d86dc150cd3c03338aef25b7d2d7e3acc7',
+    defaultName: 'Hospital Administration',
+  },
+  {
+    username: (import.meta.env.VITE_DEMO_RECEPTION_USER || 'receptionist').toLowerCase(),
+    role: 'receptionist',
+    passwordHash: import.meta.env.VITE_DEMO_RECEPTION_HASH || '238f1cf33d39690fba3c171984fc1120a1181d236723d337e6a2fdc8d92ae88a',
+    defaultName: 'OPD Reception Desk',
+  },
+];
+
+// Kept for backwards compatibility with existing imports; contains no secrets.
+export const DEMO_CREDENTIALS = {
+  admin: { username: STAFF_ACCOUNTS[0].username },
+  receptionist: { username: STAFF_ACCOUNTS[1].username },
 };
 
-export const DEMO_CREDENTIALS = {
-  admin: parseEnvCredential(import.meta.env.VITE_DEMO_ADMIN, 'admin', 'Admin@123'),
-  receptionist: parseEnvCredential(import.meta.env.VITE_DEMO_RECEPTION, 'receptionist', 'Reception@123')
-};
+const ROLES = new Set(['admin', 'receptionist']);
 
 /**
- * Get current authenticated user session from browser storage.
- * Note: Contains only public profile & role. NEVER contains passwords.
+ * Current staff session (public profile & role only — never a password).
  */
 export const getCurrentUser = () => {
   try {
@@ -38,9 +50,8 @@ export const getCurrentUser = () => {
     const sessionStr = window.sessionStorage.getItem(AUTH_SESSION_KEY) || window.localStorage.getItem(AUTH_SESSION_KEY);
     if (!sessionStr) return null;
     const session = JSON.parse(sessionStr);
-    if (session && session.username && session.role) {
-      return session;
-    }
+    const account = STAFF_ACCOUNTS.find((a) => a.username === session?.username);
+    if (account && session.role === account.role && ROLES.has(session.role)) return session;
     return null;
   } catch {
     return null;
@@ -48,112 +59,79 @@ export const getCurrentUser = () => {
 };
 
 /**
- * Perform demo login against VITE_ environment credentials.
- * @param {string} username 
- * @param {string} password 
- * @param {boolean} rememberMe 
+ * Demo staff login.
+ * @param {string} username
+ * @param {string} password
+ * @param {boolean} rememberMe keep the session after the browser closes
  */
-export const login = async (username, password, rememberMe = true) => {
+export const login = async (username, password, rememberMe = false) => {
   const cleanUser = (username || '').trim().toLowerCase();
-  const cleanPass = (password || '').trim();
-
-  let matchedRole = null;
-  let displayName = '';
-
-  if (cleanUser === DEMO_CREDENTIALS.admin.username.toLowerCase() && cleanPass === DEMO_CREDENTIALS.admin.password) {
-    matchedRole = 'admin';
-    displayName = 'Hospital Administration';
-  } else if (cleanUser === DEMO_CREDENTIALS.receptionist.username.toLowerCase() && cleanPass === DEMO_CREDENTIALS.receptionist.password) {
-    matchedRole = 'receptionist';
-    displayName = 'OPD Reception Desk';
+  const account = STAFF_ACCOUNTS.find((a) => a.username === cleanUser);
+  let hash = '';
+  try {
+    hash = await sha256Hex(password || '');
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+  if (!account || !hashesMatch(hash, account.passwordHash)) {
+    return { success: false, error: 'Invalid username or password.' };
   }
 
-  if (!matchedRole) {
-    return {
-      success: false,
-      error: 'Invalid username or password. Please check your demo credentials.'
-    };
+  const staffRecord = (await getStaff()).find((s) => s.username?.toLowerCase() === cleanUser);
+  if (staffRecord && staffRecord.isActive === false) {
+    return { success: false, error: 'This staff account has been deactivated by the administrator.' };
   }
 
-  // Construct safe session object WITHOUT password
   const userSession = {
     username: cleanUser,
-    role: matchedRole,
-    name: displayName,
+    role: account.role,
+    name: staffRecord?.name || account.defaultName,
+    staffId: staffRecord?.id || null,
     loggedInAt: new Date().toISOString()
   };
 
   try {
-    if (rememberMe) {
-      window.localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(userSession));
-    } else {
-      window.sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(userSession));
-    }
+    const target = rememberMe ? window.localStorage : window.sessionStorage;
+    target.setItem(AUTH_SESSION_KEY, JSON.stringify(userSession));
   } catch {
-    // Fallback if storage access is restricted
+    return { success: false, error: 'Could not start a session: browser storage is unavailable.' };
   }
 
-  // Log audit action
-  await logAuditAction(
-    cleanUser,
-    'STAFF_LOGIN',
-    'auth',
-    cleanUser,
-    `User logged in with ${matchedRole} role (Demo Mode).`
-  );
+  await logAuditAction(cleanUser, 'STAFF_LOGIN', 'auth', cleanUser, `${userSession.name} signed in with the ${account.role} role (demo authentication).`);
 
-  // Dispatch custom event to sync state across components
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('srh_auth_change', { detail: userSession }));
-  }
-
-  return {
-    success: true,
-    user: userSession
-  };
+  window.dispatchEvent(new CustomEvent('srh_auth_change', { detail: userSession }));
+  return { success: true, user: userSession };
 };
 
 /**
- * Log out current staff member and clear stored session.
+ * Log out the current staff member and clear the stored session.
  */
 export const logout = async () => {
   const currentUser = getCurrentUser();
   const actor = currentUser?.username || 'unknown';
-
   try {
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(AUTH_SESSION_KEY);
-      window.sessionStorage.removeItem(AUTH_SESSION_KEY);
-    }
+    window.localStorage.removeItem(AUTH_SESSION_KEY);
+    window.sessionStorage.removeItem(AUTH_SESSION_KEY);
   } catch {
     // Ignore cleanup error
   }
-
-  await logAuditAction(
-    actor,
-    'STAFF_LOGOUT',
-    'auth',
-    actor,
-    `User logged out from session.`
-  );
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('srh_auth_change', { detail: null }));
+  try {
+    await logAuditAction(actor, 'STAFF_LOGOUT', 'auth', actor, 'Staff member signed out.');
+  } catch (err) {
+    console.error('Could not record logout in the audit log', err);
   }
-
+  window.dispatchEvent(new CustomEvent('srh_auth_change', { detail: null }));
   return true;
 };
 
 /**
- * Role permission check:
- * - Admin can access both 'admin' and 'reception' areas.
- * - Receptionist can access ONLY 'reception' areas.
+ * Role permission check (client-side convenience only; not a security boundary):
+ * - Admin: /admin and /reception.
+ * - Receptionist: /reception only.
  */
 export const canAccessRoute = (user, route) => {
   if (!user || !user.role) return false;
-  if (user.role === 'admin') return true; // Admin has full access to /admin and /reception
-  if (user.role === 'receptionist') {
-    return route === 'reception' || route === '/reception';
-  }
+  if (user.role === 'admin') return true;
+  if (user.role === 'receptionist') return route === 'reception' || route === '/reception';
   return false;
 };

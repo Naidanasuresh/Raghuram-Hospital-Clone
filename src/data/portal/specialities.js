@@ -49,4 +49,15 @@ export const SPECIALITIES = [
   },
 ];
 
-export const getSpeciality = (id) => SPECIALITIES.find((s) => s.id === id) || null;
+// Hospital departments that run OPD at reception but are not offered for online booking.
+export const RECEPTION_ONLY_DEPARTMENTS = [
+  { id: 'obgyn', name: 'Obstetrics & Gynaecology', tagline: 'Maternity & women care', icon: 'HeartPulse', description: '', conditions: [] },
+  { id: 'pediatrics', name: 'Paediatrics & Neonatology', tagline: 'Child health & NICU', icon: 'Stethoscope', description: '', conditions: [] },
+  { id: 'urology', name: 'Urology & Andrology', tagline: 'Kidney & urinary care', icon: 'Stethoscope', description: '', conditions: [] },
+  { id: 'surgery', name: 'General & Laparoscopic Surgery', tagline: 'Surgical care', icon: 'Stethoscope', description: '', conditions: [] },
+  { id: 'diabetology', name: 'Diabetology', tagline: 'Diabetes & metabolic care', icon: 'Stethoscope', description: '', conditions: [] },
+  { id: 'ent', name: 'ENT', tagline: 'Ear, nose & throat', icon: 'Stethoscope', description: '', conditions: [] },
+];
+
+export const getSpeciality = (id) =>
+  SPECIALITIES.find((s) => s.id === id) || RECEPTION_ONLY_DEPARTMENTS.find((s) => s.id === id) || null;

@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search, Phone, ArrowRight } from 'lucide-react';
 import { SPECIALITIES, getSpeciality } from '../../data/portal/specialities';
-import { DOCTORS } from '../../data/portal/doctors';
+import { listDoctors } from '../../data/portal/doctors';
 import { HOSPITAL_INFO } from '../../data/hospitalData';
 import { useRouter } from '../../context/RouterContext';
 import { DoctorCard } from '../../components/portal/DoctorCard';
@@ -17,12 +17,13 @@ export const SpecialitiesPage = ({ specialityId }) => {
   const { navigate } = useRouter();
   const [query, setQuery] = useState('');
   const active = getSpeciality(specialityId);
+  const DOCTORS = listDoctors({ onlineOnly: true });
 
   const doctors = useMemo(() => {
     const q = query.trim().toLowerCase();
     return DOCTORS.filter((d) => (!active || d.specialityId === active.id))
       .filter((d) => !q || `${d.name} ${d.designation} ${d.qualifications}`.toLowerCase().includes(q));
-  }, [active, query]);
+  }, [active, query, DOCTORS]);
 
   return (
     <div className="bg-[#FAF7F2] min-h-screen">

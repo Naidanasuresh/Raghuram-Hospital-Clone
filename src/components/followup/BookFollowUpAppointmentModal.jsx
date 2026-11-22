@@ -23,7 +23,8 @@ import {
   createAppointment,
   updateAppointmentStatus,
   linkFollowUpAppointment,
-  getDoctorAvailability
+  getDoctorAvailability,
+  getAvailableSlots
 } from '../../services';
 import { useAuth } from '../../context/AuthContext';
 
@@ -43,11 +44,8 @@ export const BookFollowUpAppointmentModal = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Default slots fallback
-  const DEFAULT_SLOTS = [
-    '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM', '01:00 PM',
-    '05:00 PM', '05:30 PM', '06:00 PM', '06:30 PM', '07:00 PM', '07:30 PM', '08:00 PM'
-  ];
+  const [slotMessage, setSlotMessage] = useState('');
+  const [confirmNow, setConfirmNow] = useState(true);
 
   // Background scroll lock & Escape key handler
   useEffect(() => {
@@ -85,20 +83,28 @@ export const BookFollowUpAppointmentModal = ({
     const fetchSlots = async () => {
       setLoadingSlots(true);
       try {
-        const availability = await getDoctorAvailability(followUp.doctorId, date);
+        // Same availability rules as the public booking page and reception schedule.
+        const [availability, openSlots] = await Promise.all([
+          getDoctorAvailability(followUp.doctorId, date),
+          getAvailableSlots(followUp.doctorId, date)
+        ]);
         if (isMounted) {
-          if (availability?.slots && availability.slots.length > 0) {
-            const openSlots = availability.slots
-              .filter((s) => s.status === 'available')
-              .map((s) => s.time);
-            setAvailableSlots(openSlots.length > 0 ? openSlots : DEFAULT_SLOTS);
-          } else {
-            setAvailableSlots(DEFAULT_SLOTS);
-          }
+          setAvailableSlots(openSlots);
+          setSelectedSlot((cur) => (openSlots.includes(cur) ? cur : ''));
+          setSlotMessage(
+            !availability.isAvailable
+              ? `Doctor unavailable on this date${availability.unavailableReason ? ` (${availability.unavailableReason})` : ''}.`
+              : openSlots.length === 0
+                ? 'No free slots on this date. Choose another date.'
+                : ''
+          );
         }
       } catch (err) {
         console.error('Failed to load slots:', err);
-        if (isMounted) setAvailableSlots(DEFAULT_SLOTS);
+        if (isMounted) {
+          setAvailableSlots([]);
+          setSlotMessage(err.message || 'Could not load the doctor schedule.');
+        }
       } finally {
         if (isMounted) setLoadingSlots(false);
       }
@@ -137,20 +143,22 @@ export const BookFollowUpAppointmentModal = ({
         patientName: followUp.patientName,
         phone: followUp.phone,
         reason: `Follow-up: ${followUp.doctorAdvice || 'Doctor-recommended follow-up'}`,
-        source: 'walkin',
-        status: 'New',
-        isDemo: true,
+        source: 'followup',
+        uhid: followUp.patientId || undefined,
+        followUpId: followUp.id,
         updatedBy: user?.username || 'receptionist',
         notes: notes.trim()
       });
 
-      // 2. Immediately confirm and issue sequential OPD token
-      const confirmedApt = await updateAppointmentStatus(
-        createdApt.id,
-        'Confirmed',
-        user?.username || 'receptionist',
-        `Confirmed follow-up consultation for ${followUp.patientName}`
-      );
+      // 2. Optionally confirm now (explicit receptionist action) -> sequential OPD token
+      const confirmedApt = confirmNow
+        ? await updateAppointmentStatus(
+            createdApt.id,
+            'Confirmed',
+            user?.username || 'receptionist',
+            `Confirmed follow-up consultation for ${followUp.patientName}`
+          )
+        : createdApt;
 
       // 3. Link the new appointment to the follow-up record
       const updatedFollowUp = await linkFollowUpAppointment(
@@ -296,12 +304,20 @@ export const BookFollowUpAppointmentModal = ({
                 </button>
               ))}
             </div>
+            {slotMessage && !loadingSlots && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold pt-1">{slotMessage}</p>
+            )}
             {selectedSlot && (
               <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold pt-1">
                 ✓ Selected Slot: {selectedSlot} on {date}
               </p>
             )}
           </div>
+
+          <label className="flex items-start gap-2 text-[11px] text-[#2A2A2E] dark:text-[#EDEBE6] cursor-pointer">
+            <input type="checkbox" checked={confirmNow} onChange={(e) => setConfirmNow(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#B8643C]" />
+            <span>Patient has agreed — confirm this appointment now and assign the next sequential OPD token.</span>
+          </label>
 
           {/* Receptionist Notes */}
           <div className="space-y-1.5">

@@ -59,6 +59,9 @@ export const LoginPage = () => {
             </motion.button>
           ))}
         </div>
+        <p className="text-center text-xs text-[#6B6A72] mt-10">
+          Hospital staff? <a href="/staff/login" className="font-semibold text-[#B8643C] hover:underline">Staff sign in</a>
+        </p>
       </div>
     </div>
   );

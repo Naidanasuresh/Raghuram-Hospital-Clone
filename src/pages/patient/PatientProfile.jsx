@@ -13,7 +13,7 @@ import {
 } from '../../components/portal/ui';
 
 const EditForm = ({ patient, onDone }) => {
-  const [form, setForm] = useState({ ...patient });
+  const [form, setForm] = useState({ ...patient, title: patient.title || 'Mr.', gender: patient.gender || 'Male', maritalStatus: patient.maritalStatus || 'Single' });
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const toast = useToast();
@@ -74,6 +74,9 @@ export const PatientProfile = ({ patient, profiles }) => {
   return (
     <div className="space-y-6">
       <PageTitle eyebrow="Patient portal" title="My Profile" subtitle="Registration details for the active UHID." />
+      {patient.profileIncomplete && (
+        <Alert tone="warning" title="Profile registered at the reception desk">Please add your date of birth, marital status, pincode and address using Edit.</Alert>
+      )}
       <Card>
         <CardHeader
           icon={UserRound}
@@ -87,12 +90,12 @@ export const PatientProfile = ({ patient, profiles }) => {
           <div className="p-5 sm:p-6 grid sm:grid-cols-2 gap-x-10">
             <InfoRow label="UHID"><span className="font-mono">{patient.uhid}</span></InfoRow>
             <InfoRow label="Mobile"><span className="inline-flex items-center gap-1">+91 {patient.mobile}<BadgeCheck className="w-3.5 h-3.5 text-emerald-600" /></span></InfoRow>
-            <InfoRow label="Date of birth">{formatDate(patient.dateOfBirth)}</InfoRow>
+            <InfoRow label="Date of birth">{patient.dateOfBirth ? formatDate(patient.dateOfBirth) : 'Not recorded'}</InfoRow>
             <InfoRow label="Age">{patientAge(patient)}</InfoRow>
             <InfoRow label="Gender">{patient.gender}</InfoRow>
-            <InfoRow label="Marital status">{patient.maritalStatus}</InfoRow>
-            <InfoRow label="Pincode">{patient.pincode}</InfoRow>
-            <InfoRow label="Address">{patient.address}</InfoRow>
+            <InfoRow label="Marital status">{patient.maritalStatus || 'Not recorded'}</InfoRow>
+            <InfoRow label="Pincode">{patient.pincode || 'Not recorded'}</InfoRow>
+            <InfoRow label="Address">{patient.address || 'Not recorded'}</InfoRow>
           </div>
         )}
       </Card>

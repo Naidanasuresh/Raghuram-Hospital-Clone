@@ -1,11 +1,12 @@
 // src/data/portal/doctorAccounts.js
-// DEMO ONLY: doctor login credentials for the static demo.
-// Plain-text passwords are acceptable here only because nothing is real.
-// A future Admin website will own doctor accounts and credentials server-side.
+// DEMO doctor login accounts. Only SHA-256 password hashes are kept in code (no plain text).
+// The demo password is documented outside the app. A future Admin website will own
+// doctor accounts and verify credentials server-side.
 
-import { DOCTORS } from './doctors';
+import { DOCTOR_CONFIG } from './doctors';
 
-export const DEMO_DOCTOR_PASSWORD = 'Doctor@123';
+const DEMO_DOCTOR_PASSWORD_HASH = import.meta.env.VITE_DEMO_DOCTOR_PASSWORD_HASH
+  || '63bbe564aa5c0882355f6dcd6f2241b6f8d02d6f39725966ae564cd310f07850';
 
 const emailFor = (doctor) => {
   const parts = doctor.name
@@ -18,8 +19,8 @@ const emailFor = (doctor) => {
   return `${local}@sriraghurama.demo`;
 };
 
-export const DOCTOR_ACCOUNTS = DOCTORS.map((doctor) => ({
+export const DOCTOR_ACCOUNTS = DOCTOR_CONFIG.map((doctor) => ({
   doctorId: doctor.id,
   email: emailFor(doctor),
-  password: DEMO_DOCTOR_PASSWORD,
+  passwordHash: DEMO_DOCTOR_PASSWORD_HASH,
 }));

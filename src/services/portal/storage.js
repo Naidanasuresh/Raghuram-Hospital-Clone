@@ -4,6 +4,7 @@
 
 const PREFIX = 'srh_portal_v1_';
 export const CHANGE_EVENT = 'srh_portal_change';
+const LEGACY_EVENT = 'srh_storage_update';
 
 const cache = new Map();
 
@@ -43,8 +44,11 @@ export const remove = (key) => {
   notifyChange(key);
 };
 
+// Portal changes are also announced on the existing service event so Admin/Reception screens
+// (which listen to `srh_storage_update`) refresh too.
 export const notifyChange = (key) => {
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { key } }));
+  window.dispatchEvent(new CustomEvent(LEGACY_EVENT, { detail: { key: `${PREFIX}${key}` } }));
 };
 
 // Collection helpers (arrays of objects with an `id`).
@@ -68,10 +72,20 @@ export const update = (key, id, patch) => {
 };
 
 if (typeof window !== 'undefined') {
+  // Other tabs: any hospital key (portal or existing service store) changed.
   window.addEventListener('storage', (event) => {
-    if (!event.key || !event.key.startsWith(PREFIX)) return;
-    const key = event.key.slice(PREFIX.length);
-    cache.delete(key);
-    notifyChange(key);
+    if (!event.key || !event.key.startsWith('srh_')) return;
+    if (event.key.startsWith(PREFIX)) {
+      const key = event.key.slice(PREFIX.length);
+      cache.delete(key);
+      notifyChange(key);
+    } else {
+      window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { key: event.key } }));
+    }
+  });
+  // Same tab: existing service store changed (e.g. reception edited a doctor schedule).
+  window.addEventListener(LEGACY_EVENT, (event) => {
+    if (event.detail?.key?.startsWith(PREFIX)) return;
+    window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { key: event.detail?.key } }));
   });
 }

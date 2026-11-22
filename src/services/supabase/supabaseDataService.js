@@ -202,3 +202,35 @@ export const linkFollowUpAppointment = async () => {
 export const getFollowUpStats = async () => {
   throw new Error(NOT_IMPLEMENTED_ERROR);
 };
+
+export const getCoupons = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const saveCoupon = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const toggleCouponActive = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const deleteCoupon = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const getPatients = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const getPatientByUhid = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const savePatient = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};
+
+export const getPatientAppointmentHistory = async () => {
+  throw new Error(NOT_IMPLEMENTED_ERROR);
+};

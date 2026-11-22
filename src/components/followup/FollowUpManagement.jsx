@@ -34,7 +34,7 @@ import {
 import {
   getFollowUps,
   getFollowUpStats,
-  getDoctors,
+  getOpdDoctors,
   updateFollowUpStatus
 } from '../../services';
 import AddFollowUpModal from './AddFollowUpModal';
@@ -90,7 +90,7 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
       const [allFollowUps, allStats, allDocs] = await Promise.all([
         getFollowUps(),
         getFollowUpStats(),
-        getDoctors({ includeInactive: true })
+        getOpdDoctors({ includeInactive: true })
       ]);
       setFollowUps(allFollowUps);
       setStats(allStats);
@@ -302,7 +302,7 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
         <button
           type="button"
           onClick={() => setActiveFilter('All')}
@@ -380,6 +380,27 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
             activeFilter === 'Overdue' ? 'text-white' : 'text-rose-800 dark:text-rose-200'
           }`}>
             {stats.overdue}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveFilter('Appointment Confirmed')}
+          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+            activeFilter === 'Appointment Confirmed'
+              ? 'bg-emerald-600 text-white border-transparent shadow-soft'
+              : 'bg-white dark:bg-[#1E1C1A] border-emerald-200 dark:border-emerald-900/50 hover:border-emerald-500'
+          }`}
+        >
+          <span className={`text-[10px] font-bold uppercase tracking-wider block ${
+            activeFilter === 'Appointment Confirmed' ? 'text-emerald-100' : 'text-emerald-700 dark:text-emerald-300'
+          }`}>
+            Appointment Confirmed
+          </span>
+          <p className={`font-serif text-xl sm:text-2xl font-bold mt-0.5 ${
+            activeFilter === 'Appointment Confirmed' ? 'text-white' : 'text-emerald-800 dark:text-emerald-200'
+          }`}>
+            {stats.confirmed}
           </p>
         </button>
 
@@ -657,7 +678,8 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
 
                     <div className="flex items-center gap-1.5 ml-auto">
                       <a
-                        href={`tel:${cleanDigits}`}
+                        href={/^[6-9]\d{9}$/.test(cleanDigits) ? `tel:+91${cleanDigits}` : undefined}
+                        aria-disabled={!/^[6-9]\d{9}$/.test(cleanDigits)}
                         className="p-2 rounded-xl bg-stone-900 text-white hover:bg-stone-800 transition-colors"
                         title="Call"
                       >
@@ -824,7 +846,8 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                           <div className="flex items-center justify-end gap-1.5">
                             
                             <a
-                              href={`tel:${cleanDigits}`}
+                              href={/^[6-9]\d{9}$/.test(cleanDigits) ? `tel:+91${cleanDigits}` : undefined}
+                        aria-disabled={!/^[6-9]\d{9}$/.test(cleanDigits)}
                               className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white transition-colors"
                               title={`Call ${fu.patientName}`}
                             >

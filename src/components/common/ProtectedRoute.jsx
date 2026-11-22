@@ -12,7 +12,6 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { AlertCircle, ShieldAlert, ArrowRight } from 'lucide-react';
-import DemoBanner from './DemoBanner';
 import NoIndexMeta from './NoIndexMeta';
 
 export const ProtectedRoute = ({ requiredRole, children, onNavigate }) => {
@@ -23,7 +22,7 @@ export const ProtectedRoute = ({ requiredRole, children, onNavigate }) => {
       <div className="min-h-screen flex items-center justify-center bg-[#FAF7F2] dark:bg-[#141312]">
         <div className="text-center space-y-3">
           <div className="w-8 h-8 border-3 border-[#B8643C] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-[#6B6A72] font-medium">Verifying demo session...</p>
+          <p className="text-xs text-[#6B6A72] font-medium">Verifying session...</p>
         </div>
       </div>
     );
@@ -31,6 +30,7 @@ export const ProtectedRoute = ({ requiredRole, children, onNavigate }) => {
 
   // 1. Not authenticated -> redirect to login
   if (!isAuthenticated || !user) {
+    const isTargetAdmin = requiredRole === 'admin';
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#FAF7F2] dark:bg-[#141312] p-4">
         <NoIndexMeta />
@@ -40,18 +40,20 @@ export const ProtectedRoute = ({ requiredRole, children, onNavigate }) => {
           </div>
           <div>
             <h3 className="font-serif text-xl font-bold text-[#1C1917] dark:text-[#EDEBE6]">
-              Authentication Required
+              {isTargetAdmin ? 'Admin Login Required' : 'Authentication Required'}
             </h3>
             <p className="text-xs text-[#6B6A72] dark:text-[#9BA3AF] mt-1 leading-relaxed">
-              Please sign in with demo credentials to access this internal hospital dashboard.
+              {isTargetAdmin
+                ? 'Please sign in with your hospital administrator account to access the administration panel.'
+                : 'Please sign in with a staff account to access this internal hospital dashboard.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('/login')}
-            className="w-full min-h-[44px] btn-premium-accent inline-flex items-center justify-center gap-2 text-xs font-semibold"
+            onClick={() => onNavigate(isTargetAdmin ? '/admin/login' : '/staff/login')}
+            className="w-full min-h-[44px] btn-premium-accent inline-flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer"
           >
-            <span>Go to Staff Demo Login</span>
+            <span>{isTargetAdmin ? 'Go to Admin Login' : 'Go to Staff Login'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -64,7 +66,6 @@ export const ProtectedRoute = ({ requiredRole, children, onNavigate }) => {
     return (
       <div className="min-h-screen flex flex-col bg-[#FAF7F2] dark:bg-[#141312]">
         <NoIndexMeta />
-        <DemoBanner onNavigate={onNavigate} />
         <div className="flex-1 flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-white dark:bg-[#1E1C1A] border border-red-200 dark:border-red-900/50 rounded-xl p-6 sm:p-8 shadow-soft text-center space-y-4">
             <div className="w-14 h-14 rounded-full bg-red-50 dark:bg-red-950/40 border border-red-300 text-red-600 flex items-center justify-center mx-auto">

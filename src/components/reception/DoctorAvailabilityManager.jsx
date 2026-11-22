@@ -25,7 +25,7 @@ import {
   Info
 } from 'lucide-react';
 import {
-  getDoctors,
+  getOpdDoctors,
   getDoctorAvailability,
   saveDoctorAvailability,
   updateSlotAvailability,
@@ -34,9 +34,19 @@ import {
   getAppointments
 } from '../../services';
 import { SLOT_DURATIONS } from '../../types/dataTypes';
+import { DoctorAvatar } from '../portal/DoctorAvatar';
+import { useAuth } from '../../context/AuthContext';
+import { Modal, Button } from '../portal/ui';
 
 export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const { user } = useAuth();
+  const localKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const shiftDate = (key, days) => {
+    const [y, m, d] = key.split('-').map(Number);
+    return localKey(new Date(y, m - 1, d + days));
+  };
+  const todayStr = localKey(new Date());
+  const tomorrowStr = shiftDate(todayStr, 1);
 
   // Doctors & Selection
   const [doctors, setDoctors] = useState([]);
@@ -61,8 +71,12 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
     isOpen: false,
     title: '',
     message: '',
-    appointments: []
+    appointments: [],
+    onConfirm: null,
+    appointmentId: null
   });
+  const closeSafetyModal = () =>
+    setSafetyModal({ isOpen: false, title: '', message: '', appointments: [], onConfirm: null, appointmentId: null });
 
   // Custom Slot State
   const [customSlotTime, setCustomSlotTime] = useState('');
@@ -75,7 +89,7 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
   useEffect(() => {
     const loadDoctorsList = async () => {
       try {
-        const docs = await getDoctors({ includeInactive: false });
+        const docs = await getOpdDoctors({ includeInactive: false });
         setDoctors(docs);
         if (docs.length > 0 && !selectedDoctorId) {
           setSelectedDoctorId(docs[0].id);
@@ -252,8 +266,40 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
       }
     }
 
+    if (nextState && sessions.length === 0 && activeDoctor?.schedule) {
+      const toTime12 = (t) => minutesToTime(Number(t.split(':')[0]) * 60 + Number(t.split(':')[1]));
+      setSessions(
+        activeDoctor.schedule.sessions.map((sess, i) => ({
+          id: `session-${i}`,
+          name: Number(sess.start.split(':')[0]) < 12 ? 'Morning OPD' : 'Evening OPD',
+          startTime: toTime12(sess.start),
+          endTime: toTime12(sess.end),
+          isBreak: false
+        }))
+      );
+      setSlotDuration(activeDoctor.slotMinutes || 15);
+      showToast && showToast('Normal OPD sessions loaded. Click "Regenerate Slots", then "Save Schedule".');
+    }
     setIsDoctorAvailable(nextState);
   };
+
+  // Session editing (start/end, breaks, lunch, multiple sessions)
+  const to24 = (t12) => {
+    const m = timeToMinutes(t12);
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  };
+  const updateSession = (idx, patch) =>
+    setSessions((list) => list.map((sess, i) => (i === idx ? { ...sess, ...patch } : sess)));
+  const addSession = (isBreak) => {
+    const last = sessions[sessions.length - 1];
+    const start = last ? last.endTime : '09:30 AM';
+    const end = minutesToTime(Math.min(timeToMinutes(start) + (isBreak ? 60 : 180), 23 * 60 + 30));
+    setSessions((list) => [
+      ...list,
+      { id: `session-${Date.now()}`, name: isBreak ? 'Lunch Break' : 'Additional OPD', startTime: start, endTime: end, isBreak }
+    ]);
+  };
+  const removeSession = (idx) => setSessions((list) => list.filter((_, i) => i !== idx));
 
   // Toggle individual slot status
   const handleToggleSlotStatus = async (slot) => {
@@ -266,8 +312,9 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
     if (slot.status === 'booked') {
       setSafetyModal({
         isOpen: true,
+        appointmentId: slot.appointmentId,
         title: 'Slot Reserved by Patient',
-        message: `This slot (${slot.time}) is currently reserved for patient "${slot.patientName || 'Confirmed Patient'}" with status "${slot.appointmentStatus || 'Confirmed'}". To free or cancel this slot, update the appointment record in the queue.`,
+        message: `This slot (${slot.time}) is reserved for "${slot.patientName || 'a patient'}" (${slot.appointmentStatus || 'booked'}). It cannot be blocked or removed here. To free it, cancel or reschedule the appointment in the OPD queue.`,
         appointments: [
           {
             ref: slot.appointmentRef || 'N/A',
@@ -281,16 +328,12 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
       return;
     }
 
-    let nextStatus = 'unavailable';
-    if (slot.status === 'available') {
-      nextStatus = 'unavailable';
-    } else if (slot.status === 'unavailable') {
-      nextStatus = 'available';
-    } else if (slot.status === 'break') {
-      nextStatus = 'available';
-    }
+    // Available -> Unavailable -> Break -> Available
+    const nextStatus = { available: 'unavailable', unavailable: 'break', break: 'available' }[slot.status] || 'available';
 
-    const updatedSlots = slots.map((s) => (s.time === slot.time ? { ...s, status: nextStatus } : s));
+    const updatedSlots = slots.map((s) =>
+      s.time === slot.time ? { ...s, status: nextStatus, derivedUnavailable: false } : s
+    );
     setSlots(updatedSlots);
   };
 
@@ -327,9 +370,13 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
   };
 
   // Save the complete schedule
-  const handleSaveSchedule = async () => {
+  const handleSaveSchedule = async (acknowledgePending = false) => {
     if (isPastDate) {
       showToast && showToast('⚠️ Historical schedules cannot be modified.');
+      return;
+    }
+    if (!isDoctorAvailable && !unavailableReason.trim()) {
+      setErrorMessage('Enter the reason the doctor is unavailable (e.g. leave, day off, surgery).');
       return;
     }
 
@@ -338,19 +385,32 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
     try {
       const schedulePayload = {
         isAvailable: isDoctorAvailable,
-        unavailableReason: isDoctorAvailable ? '' : unavailableReason.trim() || 'Day Off / Hospital Duty',
+        unavailableReason: isDoctorAvailable ? '' : unavailableReason.trim(),
         slotDuration: Number(slotDuration),
         sessions,
         slots
       };
 
-      await saveDoctorAvailability(selectedDoctorId, selectedDate, schedulePayload);
-      showToast && showToast(`✓ OPD schedule saved successfully for ${activeDoctor?.name} on ${selectedDate}.`);
+      await saveDoctorAvailability(selectedDoctorId, selectedDate, schedulePayload, user?.username || 'receptionist', {
+        acknowledgePending
+      });
+      closeSafetyModal();
+      showToast && showToast(`✓ OPD schedule saved for ${activeDoctor?.name} on ${selectedDate}. Online booking now shows these slots.`);
       await fetchAvailability();
     } catch (err) {
       console.error('Save schedule failed:', err);
-      setErrorMessage(err.message || 'Failed to save schedule.');
-      showToast && showToast(`⚠️ ${err.message || 'Failed to save schedule.'}`);
+      if (err.code === 'PENDING_CONFLICT') {
+        setSafetyModal({
+          isOpen: true,
+          title: 'Pending appointment requests in these slots',
+          message: `${err.appointments.length} patient request(s) are booked in slots this change would close. They will NOT be cancelled or moved — they stay in the queue, marked "outside schedule", so you can contact and reschedule them.`,
+          appointments: err.appointments,
+          onConfirm: () => handleSaveSchedule(true)
+        });
+      } else {
+        setErrorMessage(err.message || 'Failed to save schedule.');
+        showToast && showToast(`⚠️ ${err.message || 'Failed to save schedule.'}`);
+      }
     } finally {
       setIsSaving(false);
     }
@@ -375,9 +435,6 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
               <h2 className="font-serif text-lg sm:text-xl font-bold text-[#1C1917] dark:text-[#EDEBE6]">
                 Doctor Availability &amp; OPD Slots
               </h2>
-              <span className="text-[10px] font-bold uppercase bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 px-2 py-0.5 rounded">
-                Live Scheduler
-              </span>
             </div>
             <p className="text-xs text-[#6B6A72] dark:text-[#9BA3AF] mt-0.5">
               Configure consultant OPD hours, slot intervals, mark leave or breaks, and manage daily booking quotas.
@@ -396,7 +453,7 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
             </button>
             <button
               type="button"
-              onClick={handleSaveSchedule}
+              onClick={() => handleSaveSchedule(false)}
               disabled={isSaving || isPastDate}
               className={`min-h-[44px] btn-premium-accent px-5 py-2 text-xs font-semibold inline-flex items-center gap-2 shadow-soft cursor-pointer ${
                 isPastDate ? 'opacity-50 cursor-not-allowed' : ''
@@ -409,10 +466,10 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
         </div>
 
         {/* Doctor & Date Selection Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end">
           
           {/* Doctor Dropdown */}
-          <div className="sm:col-span-5">
+          <div className="lg:col-span-4 min-w-0">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF] mb-1">
               Select Consultant Doctor
             </label>
@@ -430,33 +487,54 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
           </div>
 
           {/* Date Picker & Quick Buttons */}
-          <div className="sm:col-span-4">
+          <div className="lg:col-span-5 min-w-0">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF] mb-1">
               Schedule Date
             </label>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedDate(shiftDate(selectedDate, -1))}
+                aria-label="Previous day"
+                title="Previous day"
+                className="min-h-[44px] min-w-[40px] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] font-bold cursor-pointer hover:border-[#B8643C]"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(shiftDate(selectedDate, 1))}
+                aria-label="Next day"
+                title="Next day"
+                className="min-h-[44px] min-w-[40px] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] font-bold cursor-pointer hover:border-[#B8643C]"
+              >
+                ›
+              </button>
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="w-full text-xs font-medium px-3 py-2.5 min-h-[44px] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#1C1917] dark:text-[#EDEBE6] focus:outline-none focus:ring-2 focus:ring-[#B8643C]/20 focus:border-[#B8643C]"
               />
-              <button
-                type="button"
-                onClick={() => setSelectedDate(todayStr)}
-                className={`min-h-[44px] px-3 text-[11px] font-bold rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] transition-all cursor-pointer ${
-                  selectedDate === todayStr
-                    ? 'bg-[#1C1917] text-white dark:bg-[#FAF7F2] dark:text-[#1C1917]'
-                    : 'bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#1C1917]'
-                }`}
-              >
-                Today
-              </button>
+              {[{ label: 'Today', value: todayStr }, { label: 'Tomorrow', value: tomorrowStr }].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setSelectedDate(opt.value)}
+                  className={`min-h-[44px] px-3 text-[11px] font-bold rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] transition-all cursor-pointer ${
+                    selectedDate === opt.value
+                      ? 'bg-[#1C1917] text-white dark:bg-[#FAF7F2] dark:text-[#1C1917]'
+                      : 'bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#1C1917]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 
           {/* Doctor Day-off Toggle */}
-          <div className="sm:col-span-3 flex flex-col justify-end">
+          <div className="lg:col-span-3 flex flex-col justify-end">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF] mb-1">
               Duty Status
             </label>
@@ -480,24 +558,20 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
         {/* Doctor Profile Banner */}
         {activeDoctor && (
           <div className="p-3 bg-[#FAF7F2] dark:bg-[#24221F] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center gap-3">
-            <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-[#E7E3DC] dark:border-[#2E2A27] bg-white">
-              <img
-                src={activeDoctor.imagePath}
-                alt={activeDoctor.name}
-                className="w-full h-full object-cover object-top"
-              />
-            </div>
+            <DoctorAvatar doctor={activeDoctor} className="w-11 h-11 border border-[#E7E3DC] dark:border-[#2E2A27]" rounded="rounded-lg" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-xs sm:text-sm font-bold text-[#1C1917] dark:text-[#EDEBE6]">
                   {activeDoctor.name}
                 </span>
                 <span className="text-[10px] font-semibold text-[#B8643C]">
-                  {activeDoctor.qualification}
+                  {activeDoctor.qualifications}
                 </span>
               </div>
               <p className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF] truncate">
-                {activeDoctor.role} • {activeDoctor.departmentName} • {activeDoctor.opdRoom} • Standard Hours: {activeDoctor.timings}
+                {activeDoctor.role} • {activeDoctor.departmentName} • {activeDoctor.opdRoom}
+                {availability?.isDayOff ? ' • Weekly day off' : ''}
+                {availability && !availability.configured ? ' • Using standard weekly schedule' : ''}
               </p>
             </div>
           </div>
@@ -578,31 +652,82 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
             </div>
           </div>
 
-          {/* Sessions List */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Sessions editor: OPD start/end, multiple sessions, breaks & lunch */}
+          <div className="space-y-2">
+            {sessions.length === 0 && (
+              <p className="text-xs text-[#6B6A72]">No sessions configured. Add an OPD session below.</p>
+            )}
             {sessions.map((sess, idx) => (
               <div
                 key={sess.id || idx}
-                className={`p-3 rounded-xl border text-xs space-y-2 ${
+                className={`p-3 rounded-xl border text-xs grid grid-cols-2 md:grid-cols-12 gap-2 items-center ${
                   sess.isBreak
                     ? 'bg-amber-50/50 dark:bg-amber-950/10 border-amber-200 dark:border-amber-900/30'
                     : 'bg-[#FAF7F2] dark:bg-[#24221F] border-[#E7E3DC] dark:border-[#2E2A27]'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#1C1917] dark:text-[#EDEBE6] flex items-center gap-1.5">
-                    {sess.isBreak ? <Coffee className="w-3.5 h-3.5 text-amber-600" /> : <Clock className="w-3.5 h-3.5 text-[#B8643C]" />}
-                    {sess.name}
-                  </span>
-                  <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${sess.isBreak ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                    {sess.isBreak ? 'Break' : 'Active OPD'}
-                  </span>
-                </div>
-                <div className="text-[11px] font-medium text-[#6B6A72] dark:text-[#9BA3AF]">
-                  <span>{sess.startTime}</span> – <span>{sess.endTime}</span>
+                <label className="col-span-2 md:col-span-4 flex items-center gap-2 min-w-0">
+                  {sess.isBreak ? <Coffee className="w-4 h-4 text-amber-600 shrink-0" /> : <Clock className="w-4 h-4 text-[#B8643C] shrink-0" />}
+                  <input
+                    type="text"
+                    value={sess.name}
+                    disabled={isPastDate}
+                    aria-label="Session name"
+                    onChange={(e) => updateSession(idx, { name: e.target.value })}
+                    className="field-input !min-h-[38px] !py-1.5 text-xs font-semibold"
+                  />
+                </label>
+                <label className="md:col-span-2 flex flex-col gap-0.5">
+                  <span className="text-[10px] uppercase font-bold text-[#6B6A72]">Start</span>
+                  <input
+                    type="time"
+                    value={to24(sess.startTime)}
+                    disabled={isPastDate}
+                    onChange={(e) => e.target.value && updateSession(idx, { startTime: minutesToTime(Number(e.target.value.split(':')[0]) * 60 + Number(e.target.value.split(':')[1])) })}
+                    className="field-input !min-h-[38px] !py-1.5 text-xs"
+                  />
+                </label>
+                <label className="md:col-span-2 flex flex-col gap-0.5">
+                  <span className="text-[10px] uppercase font-bold text-[#6B6A72]">End</span>
+                  <input
+                    type="time"
+                    value={to24(sess.endTime)}
+                    disabled={isPastDate}
+                    onChange={(e) => e.target.value && updateSession(idx, { endTime: minutesToTime(Number(e.target.value.split(':')[0]) * 60 + Number(e.target.value.split(':')[1])) })}
+                    className="field-input !min-h-[38px] !py-1.5 text-xs"
+                  />
+                </label>
+                <label className="md:col-span-2 flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(sess.isBreak)}
+                    disabled={isPastDate}
+                    onChange={(e) => updateSession(idx, { isBreak: e.target.checked })}
+                    className="w-4 h-4 accent-[#B8643C]"
+                  />
+                  <span className="font-semibold">Break / lunch</span>
+                </label>
+                <div className="md:col-span-2 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={isPastDate}
+                    onClick={() => removeSession(idx)}
+                    className="min-h-[36px] px-3 rounded-lg text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 cursor-pointer"
+                  >
+                    Remove
+                  </button>
                 </div>
               </div>
             ))}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={isPastDate} onClick={() => addSession(false)} className="min-h-[36px] px-3 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] text-[11px] font-semibold text-[#1C1917] dark:text-[#EDEBE6] hover:border-[#B8643C] inline-flex items-center gap-1 cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Add OPD session
+              </button>
+              <button type="button" disabled={isPastDate} onClick={() => addSession(true)} className="min-h-[36px] px-3 rounded-lg border border-amber-300 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:border-amber-500 inline-flex items-center gap-1 cursor-pointer">
+                <Coffee className="w-3.5 h-3.5" /> Add break / lunch
+              </button>
+              <p className="text-[11px] text-[#6B6A72] self-center">After editing sessions, regenerate slots and save.</p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -674,7 +799,7 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
               Consultation Slots ({totalSlots})
             </h3>
             <p className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF]">
-              Click any slot to toggle between Available and Unavailable. Booked slots are protected against changes.
+              Click a slot to cycle Available → Unavailable → Break. Booked slots are protected and cannot be changed here.
             </p>
           </div>
 
@@ -690,6 +815,10 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
             <span className="px-2.5 py-1 rounded-md bg-stone-100 dark:bg-[#24221F] border border-stone-200 dark:border-[#2E2A27] text-stone-600 dark:text-stone-400 font-bold flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-stone-400"></span>
               {unavailableSlotsCount} Unavailable
+            </span>
+            <span className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-500"></span>
+              {breakSlotsCount} Break
             </span>
           </div>
         </div>
@@ -723,10 +852,11 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
               const isBreak = slot.status === 'break';
 
               return (
-                <div
+                <button
+                  type="button"
                   key={slot.id || slot.time}
                   onClick={() => handleToggleSlotStatus(slot)}
-                  className={`p-2.5 rounded-xl border transition-all text-xs flex flex-col justify-between min-h-[72px] cursor-pointer select-none ${
+                  className={`p-2.5 rounded-xl border transition-all text-xs text-left flex flex-col justify-between min-h-[72px] cursor-pointer select-none ${
                     isBooked
                       ? 'bg-sky-50 dark:bg-sky-950/20 border-sky-300 dark:border-sky-800 text-sky-900 dark:text-sky-200 hover:ring-2 hover:ring-sky-400'
                       : isAvailable
@@ -740,7 +870,9 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
                       ? `Booked for ${slot.patientName} (${slot.appointmentStatus}). Click for details.`
                       : isAvailable
                       ? `Available slot. Click to mark Unavailable.`
-                      : `Unavailable slot. Click to make Available.`
+                      : isBreak
+                      ? `Break. Click to make Available.`
+                      : `Unavailable slot. Click to mark as Break.`
                   }
                 >
                   <div className="flex items-center justify-between">
@@ -778,7 +910,10 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
                       </span>
                     )}
                   </div>
-                </div>
+                  {slot.outsideSchedule && (
+                    <span className="mt-1 text-[9px] font-bold uppercase text-amber-700 dark:text-amber-300">Outside schedule</span>
+                  )}
+                </button>
               );
             })}
           </div>
@@ -786,63 +921,44 @@ export const DoctorAvailabilityManager = ({ showToast, onSelectAppointment }) =>
 
       </div>
 
-      {/* 4. Safety Warning Modal */}
-      {safetyModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-[#1E1C1A] rounded-2xl max-w-md w-full border border-red-300 dark:border-red-800 shadow-soft-xl overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="p-4 sm:p-5 bg-red-50 dark:bg-red-950/40 border-b border-red-200 dark:border-red-800 flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 shrink-0">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-serif text-base font-bold text-red-950 dark:text-red-200">
-                  {safetyModal.title}
-                </h3>
-                <p className="text-xs text-red-800 dark:text-red-300 mt-1 leading-relaxed">
-                  {safetyModal.message}
-                </p>
-              </div>
-            </div>
-
-            {/* Confirmed Appointments list inside warning */}
-            {safetyModal.appointments.length > 0 && (
-              <div className="p-4 space-y-2 max-h-48 overflow-y-auto">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF]">
-                  Affected Confirmed Appointments:
-                </p>
-                {safetyModal.appointments.map((apt, idx) => (
-                  <div
-                    key={idx}
-                    className="p-2.5 bg-[#FAF7F2] dark:bg-[#24221F] rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] text-xs flex items-center justify-between"
-                  >
-                    <div>
-                      <p className="font-bold text-[#1C1917] dark:text-[#EDEBE6]">
-                        {apt.patientName}
-                      </p>
-                      <p className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
-                        Ref: {apt.ref} • Slot: {apt.slot}
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                      {apt.tokenNumber ? `Token #${apt.tokenNumber}` : apt.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
+      {/* 4. Safety Warning Modal (portal, stays inside the viewport) */}
+      <Modal
+        open={safetyModal.isOpen}
+        onClose={closeSafetyModal}
+        title={safetyModal.title}
+        footer={(
+          <>
+            {safetyModal.appointmentId && onSelectAppointment && (
+              <Button variant="outline" onClick={() => { const id = safetyModal.appointmentId; closeSafetyModal(); onSelectAppointment(id); }}>
+                View appointment
+              </Button>
             )}
-
-            <div className="p-4 bg-[#FAF7F2] dark:bg-[#24221F] border-t border-[#E7E3DC] dark:border-[#2E2A27] flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSafetyModal({ isOpen: false, title: '', message: '', appointments: [] })}
-                className="btn-premium px-4 py-2 text-xs font-semibold cursor-pointer"
-              >
-                Understood, Keep Appointments Intact
-              </button>
-            </div>
-          </div>
+            <Button variant={safetyModal.onConfirm ? 'outline' : 'dark'} onClick={closeSafetyModal}>
+              {safetyModal.onConfirm ? 'Go back' : 'Understood'}
+            </Button>
+            {safetyModal.onConfirm && (
+              <Button loading={isSaving} onClick={safetyModal.onConfirm}>Keep these patients & save</Button>
+            )}
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-[#2A2A2E] leading-relaxed">{safetyModal.message}</p>
+          {safetyModal.appointments.length > 0 && (
+            <ul className="space-y-2">
+              {safetyModal.appointments.map((apt, idx) => (
+                <li key={apt.id || idx} className="p-2.5 surface-muted text-xs flex items-center justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block font-bold text-[#1C1917] truncate">{apt.patientName}</span>
+                    <span className="block text-[11px] text-[#6B6A72]">Ref {apt.ref} • {apt.slot}</span>
+                  </span>
+                  <span className="chip bg-[#B8643C]/10 text-[#B8643C] shrink-0">{apt.tokenNumber ? `Token #${apt.tokenNumber}` : apt.status}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      )}
+      </Modal>
 
     </div>
   );

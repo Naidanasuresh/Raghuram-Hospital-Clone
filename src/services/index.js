@@ -25,6 +25,12 @@ export const {
   getFacilities,
   saveFacilities,
   getAppointments,
+  getAppointmentById,
+  updateAppointmentNotes,
+  recordAppointmentContact,
+  getAppointmentPayments,
+  getOpdDoctors,
+  createAuditLog,
   createAppointment,
   updateAppointmentStatus,
   assignToken,
@@ -56,7 +62,15 @@ export const {
   updateReminderStatus,
   recordContactAttempt,
   linkFollowUpAppointment,
-  getFollowUpStats
+  getFollowUpStats,
+  getCoupons,
+  saveCoupon,
+  toggleCouponActive,
+  deleteCoupon,
+  getPatients,
+  getPatientByUhid,
+  savePatient,
+  getPatientAppointmentHistory
 } = activeService;
 
 export { login, logout, getCurrentUser, canAccessRoute, DEMO_CREDENTIALS };

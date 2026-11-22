@@ -7,11 +7,11 @@ import {
   CreditCard, Wallet, Landmark, Smartphone, Tag, Lock, Timer, ShieldCheck, Loader2, X, CheckCircle2, ArrowLeft, Info,
 } from 'lucide-react';
 import { getAppointment, effectiveStatus, holdSecondsLeft, STATUS } from '../../services/portal/appointments';
-import { computeBill, validateCoupon, validatePaymentDetails, processPayment } from '../../services/portal/payments';
+import { computeBill, validateCoupon, validatePaymentDetails, processPayment, getCoupons } from '../../services/portal/payments';
 import { formatDateLong, formatTime } from '../../services/portal/dates';
 import { getDoctor } from '../../data/portal/doctors';
 import { getSpeciality } from '../../data/portal/specialities';
-import { COUPONS, TEST_CARDS, TEST_CARD_OTP, TEST_UPI_IDS, NET_BANKS } from '../../data/portal/billing';
+import { TEST_CARDS, TEST_CARD_OTP, TEST_UPI_IDS, NET_BANKS } from '../../data/portal/billing';
 import { useRouter, Link } from '../../context/RouterContext';
 import { usePatientSession, useStoreVersion, useNow } from '../../hooks/usePortal';
 import { DoctorAvatar } from '../../components/portal/DoctorAvatar';
@@ -258,7 +258,7 @@ const PaymentScreen = ({ appointment, onCompleted }) => {
             </div>
             {couponMsg && <p className={cx('text-xs', couponMsg.tone === 'success' ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600')}>{couponMsg.text}</p>}
             <div className="flex flex-wrap gap-1.5">
-              {COUPONS.filter((c) => c.active).map((c) => (
+              {getCoupons().filter((c) => c.active).map((c) => (
                 <button key={c.code} type="button" title={c.description} onClick={() => applyCoupon(c.code)}
                   className={cx('chip border border-dashed cursor-pointer transition-colors', couponCode === c.code ? 'border-[#B8643C] bg-[#B8643C] text-white' : 'border-[#B8643C]/50 text-[#B8643C] hover:bg-[#B8643C]/10')}>
                   {c.code}

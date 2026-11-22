@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import {
   HeartPulse,
   Phone,
@@ -198,10 +198,16 @@ export const Footer = ({ onNavigate, onOpenAppointment }) => {
         {/* Bottom Copyright */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-400 gap-4 font-light">
           <p>© {new Date().getFullYear()} Sri Raghurama Multi Speciality Hospital. All rights reserved.</p>
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
             <span>Prathipadu (near Kakinada), Andhra Pradesh</span>
             <span>•</span>
-            <span>Emergency: {HOSPITAL_INFO.emergencyPhone}</span>
+            <a href="/staff/login" className="hover:text-white transition-colors underline decoration-stone-600 underline-offset-2">
+              OPD Receptionist Sign In
+            </a>
+            <span>•</span>
+            <a href="/admin/login" className="hover:text-white transition-colors underline decoration-stone-600 underline-offset-2 font-medium">
+              Admin Login
+            </a>
           </div>
         </div>
       </div>

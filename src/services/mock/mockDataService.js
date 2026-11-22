@@ -11,21 +11,46 @@ import {
   INITIAL_SERVICES,
   INITIAL_FACILITIES,
   INITIAL_STAFF,
-  INITIAL_APPOINTMENTS,
   INITIAL_AUDIT_LOG,
-  INITIAL_SETTINGS,
-  INITIAL_FOLLOW_UPS
+  INITIAL_SETTINGS
 } from './initialSeed';
-
-// Helper for generating human-readable reference IDs
-const generateReferenceId = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  return `SRH-${year}${month}${day}-${randomSuffix}`;
-};
+import { getDoctor as getOpdDoctor, listDoctors as listOpdDoctors, resolveDoctorId } from '../../data/portal/doctors';
+import { getSpeciality } from '../../data/portal/specialities';
+import {
+  getAppointment as getUnifiedAppointment,
+  getSlotGrid,
+  getSlots as getUnifiedSlots,
+  blocksSlot,
+  effectiveStatus,
+  STATUS_LABELS
+} from '../portal/appointments';
+import {
+  changeReceptionStatus,
+  assignTokenNumber,
+  addReceptionNote,
+  recordAppointmentContact as recordUnifiedContact,
+  createDeskAppointment,
+  archiveAppointment,
+  listForReception,
+  receptionStatusOf
+} from '../portal/reception';
+import {
+  listTransactionsForAppointment,
+  getCoupons as portalGetCoupons,
+  saveCoupon as portalSaveCoupon,
+  deleteCoupon as portalDeleteCoupon,
+  toggleCouponActive as portalToggleCouponActive
+} from '../portal/payments';
+import {
+  getPatient,
+  patientAge,
+  listAllPatients as portalListAllPatients,
+  updatePatientDemographics as portalUpdatePatientDemographics,
+  registerPatient as portalRegisterPatient
+} from '../portal/patients';
+import { to12h, to24h, buildSlots, defaultSchedule, writeSchedule } from '../portal/schedule';
+import { isLegacySeedRecord } from '../portal/migrations';
+import { SLOT_DURATIONS as SLOT_DURATION_OPTIONS } from '../../types/dataTypes';
 
 // ==============================================================================
 // 1. HOSPITAL INFO
@@ -203,257 +228,215 @@ export const saveFacilities = async (facilitiesList, updatedBy = 'admin') => {
 
 // ==============================================================================
 // 4. APPOINTMENTS & CLINICAL WORKFLOW
+// All appointment functions are an adapter over the ONE unified appointment store
+// (src/services/portal/appointments.js + reception.js). Online bookings, walk-ins,
+// doctor updates and patient actions all live there. Returned records keep the
+// existing service shape (ref, slot "10:00 AM", phone, status, tokenNumber, ...) and
+// add the unified fields (uhid, paymentStatus, payment, clinicalStatus, ...).
 // ==============================================================================
 
+const RECEPTION_BADGE_STATUS = (a) => receptionStatusOf(a);
+
+export const toServiceAppointment = (a) => {
+  if (!a) return null;
+  const doctor = getOpdDoctor(a.doctorId);
+  const patient = a.uhid ? getPatient(a.uhid) : null;
+  return {
+    ...a,
+    ref: a.ref || a.id,
+    slot: to12h(a.time),
+    phone: a.mobile,
+    status: RECEPTION_BADGE_STATUS(a),
+    clinicalStatus: a.status,
+    clinicalStatusLabel: STATUS_LABELS[effectiveStatus(a)] || a.status,
+    tokenNumber: a.tokenNumber ?? null,
+    source: a.source || 'online',
+    reason: a.reason || '',
+    notes: (a.receptionNotes || []).map((n) => n.text).join(' | '),
+    receptionNotes: a.receptionNotes || [],
+    contactLog: a.contactLog || [],
+    receptionHistory: a.receptionHistory || [],
+    doctorName: doctor?.name || a.doctorName,
+    doctorImage: doctor?.image || null,
+    specialityName: getSpeciality(a.specialityId || doctor?.specialityId)?.name || '',
+    room: a.room || doctor?.room || '',
+    patientAge: patient ? patientAge(patient) : '',
+    patientGender: patient?.gender || '',
+    paymentStatus: a.paymentStatus,
+    transactions: listTransactionsForAppointment(a.id),
+    isDemo: Boolean(a.isDemo),
+    updatedAt: a.updatedAt || a.createdAt,
+    updatedBy: a.updatedBy || '',
+  };
+};
+
 export const getAppointments = async (filters = {}) => {
-  let appointments = getItem(STORAGE_KEYS.APPOINTMENTS, INITIAL_APPOINTMENTS);
+  let appointments = listForReception().map(toServiceAppointment);
 
-  if (filters.doctorId) {
-    appointments = appointments.filter((apt) => apt.doctorId === filters.doctorId);
-  }
-
-  if (filters.date) {
-    appointments = appointments.filter((apt) => apt.date === filters.date);
-  }
-
-  if (filters.status) {
-    appointments = appointments.filter((apt) => apt.status === filters.status);
-  }
-
+  if (filters.doctorId) appointments = appointments.filter((apt) => apt.doctorId === filters.doctorId);
+  if (filters.date) appointments = appointments.filter((apt) => apt.date === filters.date);
+  if (filters.status) appointments = appointments.filter((apt) => apt.status === filters.status);
   if (filters.search) {
     const q = filters.search.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
     appointments = appointments.filter(
       (apt) =>
         apt.patientName?.toLowerCase().includes(q) ||
-        apt.phone?.includes(q) ||
-        apt.ref?.toLowerCase().includes(q)
+        (digits.length >= 3 && apt.phone?.includes(digits)) ||
+        apt.ref?.toLowerCase().includes(q) ||
+        apt.uhid?.includes(q) ||
+        apt.doctorName?.toLowerCase().includes(q)
     );
   }
-
-  // Sort descending by creation date by default
   return appointments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 };
 
+export const getAppointmentById = async (id) => {
+  const appt = getUnifiedAppointment(id);
+  if (!appt) throw new Error(`Appointment ${id} was not found. Check the appointment reference.`);
+  return toServiceAppointment(appt);
+};
+
+// Desk booking (walk-in / phone / follow-up). Online bookings go through the public booking flow.
 export const createAppointment = async (appointmentData) => {
-  // Validate patient details
-  const name = appointmentData.patientName?.trim() || '';
-  if (!name || name.length < 2) {
-    throw new Error('Patient name is required and must be at least 2 characters.');
-  }
-
-  const rawPhone = (appointmentData.phone || '').replace(/\D/g, '');
-  if (!/^[6-9]\d{9}$/.test(rawPhone)) {
-    throw new Error('Valid 10-digit mobile number starting with 6, 7, 8, or 9 is required.');
-  }
-
-  if (!appointmentData.doctorId) {
-    throw new Error('Specialist doctor selection is required.');
-  }
-
-  if (!appointmentData.date) {
-    throw new Error('Appointment date is required.');
-  }
-
-  if (!appointmentData.slot) {
-    throw new Error('Appointment time slot is required.');
-  }
-
-  const appointments = await getAppointments();
-  const doctors = await getDoctors({ includeInactive: true });
-  const doctor = doctors.find((d) => d.id === appointmentData.doctorId);
-
-  // Duplicate slot protection: prevent booking the same doctor, date, and time slot if active
-  const existingActiveSlot = appointments.find(
-    (a) =>
-      a.doctorId === appointmentData.doctorId &&
-      a.date === appointmentData.date &&
-      a.slot === appointmentData.slot &&
-      a.status !== 'Cancelled'
-  );
-
-  if (existingActiveSlot) {
-    throw new Error(
-      `The time slot "${appointmentData.slot}" on ${appointmentData.date} with ${
-        doctor?.name || 'this specialist'
-      } is already reserved. Please select another time slot or date.`
-    );
-  }
-
-  const ref = appointmentData.ref || generateReferenceId();
-  const newAppointment = {
-    id: `apt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    ref,
+  const actor = appointmentData.updatedBy || 'receptionist';
+  const { appointment, patient, reusedPatient } = createDeskAppointment({
+    uhid: appointmentData.uhid,
+    patientName: appointmentData.patientName,
+    mobile: (appointmentData.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''),
+    ageYears: appointmentData.age,
+    gender: appointmentData.gender,
     doctorId: appointmentData.doctorId,
-    doctorName: doctor?.name || appointmentData.doctorName || 'Consultant Specialist',
     date: appointmentData.date,
-    slot: appointmentData.slot,
-    patientName: name,
-    phone: rawPhone,
-    reason: appointmentData.reason?.trim() || 'General OPD Consultation',
-    status: appointmentData.status || 'New',
-    tokenNumber: appointmentData.tokenNumber ?? null,
-    source: appointmentData.source || 'online',
-    isDemo: appointmentData.isDemo !== undefined ? appointmentData.isDemo : true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    updatedBy: appointmentData.updatedBy || 'online_patient',
-    notes: appointmentData.notes || ''
-  };
-
-  const updatedList = [newAppointment, ...appointments];
-  setItem(STORAGE_KEYS.APPOINTMENTS, updatedList);
+    time: to24h(appointmentData.slot || appointmentData.time || ''),
+    reason: appointmentData.reason || '',
+    notes: appointmentData.notes || '',
+    source: appointmentData.source === 'online' ? 'walkin' : appointmentData.source || 'walkin',
+    actor,
+    followUpId: appointmentData.followUpId || null,
+  });
 
   await logAuditAction(
-    newAppointment.updatedBy,
+    actor,
     'APPOINTMENT_CREATED',
     'appointment',
-    newAppointment.id,
-    `New appointment request received for ${newAppointment.patientName} with ${newAppointment.doctorName} on ${newAppointment.date} (${newAppointment.slot}). Ref: ${ref}`
+    appointment.id,
+    `Created ${appointment.source} appointment ${appointment.ref} for ${appointment.patientName} (UHID ${patient.uhid}${reusedPatient ? ', existing patient record' : ', new patient record'}) with ${appointment.doctorName} on ${appointment.date} at ${to12h(appointment.time)}.`
   );
-
-  return newAppointment;
+  return { ...toServiceAppointment(appointment), reusedPatient };
 };
 
-/**
- * Sequential token generator per doctor per day.
- * If an appointment already has a token, it MUST NOT be regenerated.
- */
-const getNextSequentialToken = (appointments, doctorId, date) => {
-  const existingTokens = appointments
-    .filter((a) => a.doctorId === doctorId && a.date === date && a.tokenNumber != null)
-    .map((a) => Number(a.tokenNumber))
-    .filter((n) => !isNaN(n));
-
-  return existingTokens.length > 0 ? Math.max(...existingTokens) + 1 : 1;
-};
-
-/**
- * Update an appointment status with safe sequential token assignment.
- * Requirement 3:
- * "OPD token assignment must be sequential per doctor per day. If an appointment is
- * already Confirmed and has a token, changing its status must not generate another token."
- */
 export const updateAppointmentStatus = async (id, newStatus, updatedBy = 'receptionist', note = '') => {
-  const appointments = await getAppointments();
-  const index = appointments.findIndex((a) => a.id === id);
-  if (index === -1) throw new Error(`Appointment with ID ${id} not found.`);
-
-  const apt = appointments[index];
-  const prevStatus = apt.status;
-  let tokenNumber = apt.tokenNumber;
-
-  // On transition to 'Confirmed', assign sequential token ONLY IF none has been assigned yet
-  if (newStatus === 'Confirmed' && tokenNumber == null) {
-    tokenNumber = getNextSequentialToken(appointments, apt.doctorId, apt.date);
+  const { appointment, previousStatus, tokenAssigned } = changeReceptionStatus(id, newStatus, { actor: updatedBy, note });
+  if (previousStatus !== newStatus) {
+    await logAuditAction(
+      updatedBy,
+      newStatus === 'Confirmed' ? 'APPOINTMENT_CONFIRMED' : newStatus === 'Cancelled' ? 'APPOINTMENT_CANCELLED' : 'STATUS_CHANGE',
+      'appointment',
+      appointment.id,
+      `Changed ${appointment.patientName} (${appointment.ref}) from ${previousStatus} to ${newStatus}.${note ? ` Note: ${note}` : ''}`
+    );
   }
-
-  const updatedAppointment = {
-    ...apt,
-    status: newStatus,
-    tokenNumber,
-    updatedAt: new Date().toISOString(),
-    updatedBy,
-    notes: note ? (apt.notes ? `${apt.notes} | ${note}` : note) : apt.notes
-  };
-
-  const updatedList = [...appointments];
-  updatedList[index] = updatedAppointment;
-  setItem(STORAGE_KEYS.APPOINTMENTS, updatedList);
-
-  await logAuditAction(
-    updatedBy,
-    'STATUS_CHANGE',
-    'appointment',
-    id,
-    `Changed status of ${apt.patientName} from ${prevStatus} to ${newStatus}.${tokenNumber ? ` OPD Token: #${tokenNumber}.` : ''}`
-  );
-
-  return updatedAppointment;
+  if (tokenAssigned != null) {
+    await logAuditAction(
+      updatedBy,
+      'TOKEN_ASSIGNED',
+      'appointment',
+      appointment.id,
+      `Assigned OPD token #${tokenAssigned} to ${appointment.patientName} for ${appointment.doctorName} on ${appointment.date}.`
+    );
+  }
+  return toServiceAppointment(appointment);
 };
 
-export const assignToken = async (id, customToken, updatedBy = 'receptionist') => {
-  const appointments = await getAppointments();
-  const index = appointments.findIndex((a) => a.id === id);
-  if (index === -1) throw new Error(`Appointment with ID ${id} not found.`);
-
-  const apt = appointments[index];
-  const updatedAppointment = {
-    ...apt,
-    tokenNumber: Number(customToken),
-    status: 'Confirmed',
-    updatedAt: new Date().toISOString(),
-    updatedBy
-  };
-
-  const updatedList = [...appointments];
-  updatedList[index] = updatedAppointment;
-  setItem(STORAGE_KEYS.APPOINTMENTS, updatedList);
-
+// Assigns the next sequential token (or a specific unused one) to a confirmed appointment.
+export const assignToken = async (id, customToken = null, updatedBy = 'receptionist') => {
+  const appointment = assignTokenNumber(id, customToken, updatedBy);
   await logAuditAction(
     updatedBy,
-    'TOKEN_MANUAL_ASSIGNMENT',
+    'TOKEN_ASSIGNED',
     'appointment',
-    id,
-    `Assigned custom token #${customToken} to patient ${apt.patientName}.`
+    appointment.id,
+    `Assigned OPD token #${appointment.tokenNumber} to ${appointment.patientName}.`
   );
-
-  return updatedAppointment;
+  return toServiceAppointment(appointment);
 };
+
+export const updateAppointmentNotes = async (id, note, updatedBy = 'receptionist') => {
+  const appointment = addReceptionNote(id, note, updatedBy);
+  await logAuditAction(updatedBy, 'APPOINTMENT_NOTE_ADDED', 'appointment', appointment.id, `Added reception note for ${appointment.patientName}: ${note.trim()}`);
+  return toServiceAppointment(appointment);
+};
+
+export const recordAppointmentContact = async (id, contact, updatedBy = 'receptionist') => {
+  const appointment = recordUnifiedContact(id, { ...contact, actor: updatedBy });
+  await logAuditAction(
+    updatedBy,
+    contact.channel === 'whatsapp' ? 'WHATSAPP_APPOINTMENT_MESSAGE' : 'PATIENT_CALL_LOGGED',
+    'appointment',
+    appointment.id,
+    `${contact.channel === 'whatsapp' ? 'WhatsApp' : 'Call'} for ${appointment.patientName}: ${contact.outcome}.${contact.note ? ` ${contact.note}` : ''}`
+  );
+  return toServiceAppointment(appointment);
+};
+
+// Payment information (simulated demo gateway) for an appointment.
+export const getAppointmentPayments = async (id) => {
+  const appt = getUnifiedAppointment(id);
+  if (!appt) throw new Error(`Appointment ${id} was not found.`);
+  return { appointment: toServiceAppointment(appt), transactions: listTransactionsForAppointment(appt.id), simulated: true };
+};
+
+// Reception and admin both use the OPD doctor directory (real hospital doctors + online consultants).
+export const getOpdDoctors = async ({ includeInactive = false } = {}) =>
+  listOpdDoctors({ includeInactive }).map((d) => ({
+    ...d,
+    role: d.designation,
+    imagePath: d.image,
+    opdRoom: d.room,
+    departmentId: d.specialityId,
+    departmentName: getSpeciality(d.specialityId)?.name || '',
+    specialization: d.designation,
+  }));
 
 // ==============================================================================
-// 5. CLINICAL STATS & OVERVIEW METRICS
+// 5. CLINICAL STATS & OVERVIEW METRICS (computed from the unified store)
 // ==============================================================================
 
 export const getStats = async (dateStr = null) => {
   const appointments = await getAppointments();
-  const targetDate = dateStr || new Date().toISOString().split('T')[0];
-
+  const targetDate = dateStr || getLocalDateString(new Date());
   const todayApts = appointments.filter((a) => a.date === targetDate);
+  const count = (s) => todayApts.filter((a) => a.status === s).length;
   const total = todayApts.length;
   const confirmed = todayApts.filter((a) => a.status === 'Confirmed' || a.status === 'Visited').length;
-  const visited = todayApts.filter((a) => a.status === 'Visited').length;
-  const newRequests = todayApts.filter((a) => a.status === 'New').length;
-  const called = todayApts.filter((a) => a.status === 'Called').length;
-  const cancelled = todayApts.filter((a) => a.status === 'Cancelled').length;
-  const noShow = todayApts.filter((a) => a.status === 'NoShow').length;
+  const noShow = count('NoShow');
 
-  const confirmationRate = total > 0 ? Math.round((confirmed / total) * 100) : 0;
-  const noShowRate = total > 0 ? Math.round((noShow / total) * 100) : 0;
-
-  // Breakdown by doctor
   const doctorMap = {};
   todayApts.forEach((apt) => {
     if (!doctorMap[apt.doctorId]) {
-      doctorMap[apt.doctorId] = {
-        doctorId: apt.doctorId,
-        doctorName: apt.doctorName,
-        total: 0,
-        confirmed: 0,
-        visited: 0,
-        new: 0,
-        cancelled: 0,
-        tokens: []
-      };
+      doctorMap[apt.doctorId] = { doctorId: apt.doctorId, doctorName: apt.doctorName, total: 0, confirmed: 0, visited: 0, new: 0, cancelled: 0, tokens: [] };
     }
-    doctorMap[apt.doctorId].total += 1;
-    if (apt.status === 'Confirmed') doctorMap[apt.doctorId].confirmed += 1;
-    if (apt.status === 'Visited') doctorMap[apt.doctorId].visited += 1;
-    if (apt.status === 'New') doctorMap[apt.doctorId].new += 1;
-    if (apt.status === 'Cancelled') doctorMap[apt.doctorId].cancelled += 1;
-    if (apt.tokenNumber) doctorMap[apt.doctorId].tokens.push(apt.tokenNumber);
+    const row = doctorMap[apt.doctorId];
+    row.total += 1;
+    if (apt.status === 'Confirmed') row.confirmed += 1;
+    if (apt.status === 'Visited') row.visited += 1;
+    if (apt.status === 'New') row.new += 1;
+    if (apt.status === 'Cancelled') row.cancelled += 1;
+    if (apt.tokenNumber) row.tokens.push(apt.tokenNumber);
   });
 
   return {
     date: targetDate,
     total,
     confirmed,
-    visited,
-    newRequests,
-    called,
-    cancelled,
+    visited: count('Visited'),
+    newRequests: count('New'),
+    called: count('Called'),
+    cancelled: count('Cancelled'),
     noShow,
-    confirmationRate,
-    noShowRate,
+    confirmationRate: total > 0 ? Math.round((confirmed / total) * 100) : 0,
+    noShowRate: total > 0 ? Math.round((noShow / total) * 100) : 0,
     doctorBreakdown: Object.values(doctorMap)
   };
 };
@@ -532,20 +515,16 @@ export const deleteStaff = async (staffId, updatedBy = 'admin') => {
   return true;
 };
 
-export const deleteAppointment = async (appointmentId, updatedBy = 'admin') => {
-  const appointments = await getAppointments();
-  const apt = appointments.find((a) => a.id === appointmentId);
-  const updatedList = appointments.filter((a) => a.id !== appointmentId);
-  setItem(STORAGE_KEYS.APPOINTMENTS, updatedList);
-
+// Admin removal is a soft archive: hidden from lists, never physically deleted (patient history).
+export const deleteAppointment = async (appointmentId, updatedBy = 'admin', reason = '') => {
+  const archived = archiveAppointment(appointmentId, updatedBy, reason);
   await logAuditAction(
     updatedBy,
-    'APPOINTMENT_DELETED',
+    'APPOINTMENT_ARCHIVED',
     'appointment',
-    appointmentId,
-    `Deleted appointment record ${apt?.ref || appointmentId} for ${apt?.patientName}.`
+    archived.id,
+    `Archived appointment ${archived.ref || archived.id} for ${archived.patientName}.${reason ? ` Reason: ${reason}` : ''} The record is retained.`
   );
-
   return true;
 };
 
@@ -604,14 +583,20 @@ export const logAuditAction = async (actor, action, targetType, targetId, detail
     details
   };
 
-  // Limit audit log in localStorage to 500 entries to prevent quota limits
-  const updatedLog = [newEntry, ...log].slice(0, 500);
-  setItem(STORAGE_KEYS.AUDIT, updatedLog);
+  // Audit history is append-only: never truncated or overwritten.
+  setItem(STORAGE_KEYS.AUDIT, [newEntry, ...log]);
   return newEntry;
 };
 
+// Object-style alias: createAuditLog({ actor, action, targetType, targetId, details })
+export const createAuditLog = async ({ actor, action, targetType, targetId, details }) =>
+  logAuditAction(actor, action, targetType, targetId, details);
+
 // ==============================================================================
 // 8. DOCTOR AVAILABILITY & SLOTS MANAGEMENT
+// One schedule store (`srh_doctor_availability_v1`) drives BOTH the reception schedule
+// manager and the public online-booking page (services/portal/schedule.js).
+// Booked slots come live from the unified appointment store.
 // ==============================================================================
 
 /**
@@ -642,368 +627,214 @@ export const minutesToTimeString = (totalMinutes) => {
   let hours = Math.floor(normalized / 60);
   const minutes = normalized % 60;
   const meridiem = hours >= 12 ? 'PM' : 'AM';
-
   hours = hours % 12;
   if (hours === 0) hours = 12;
-
-  const hStr = String(hours).padStart(2, '0');
-  const mStr = String(minutes).padStart(2, '0');
-  return `${hStr}:${mStr} ${meridiem}`;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${meridiem}`;
 };
 
 /**
- * Generate default slot list for a doctor when no custom daily schedule exists.
+ * Generate slots for the given sessions (non-break sessions only) at the given duration.
  */
-export const generateDefaultSlots = (slotDuration = 30) => {
-  const morningStart = timeStringToMinutes('09:30 AM');
-  const morningEnd = timeStringToMinutes('01:00 PM');
-  const eveningStart = timeStringToMinutes('05:00 PM');
-  const eveningEnd = timeStringToMinutes('08:30 PM');
-
-  const slots = [];
-
-  // Morning session
-  for (let m = morningStart; m < morningEnd; m += slotDuration) {
-    const timeStr = minutesToTimeString(m);
-    slots.push({
-      id: `slot-${timeStr.replace(/[\s:]/g, '-').toLowerCase()}`,
-      time: timeStr,
-      status: 'available',
-      sessionName: 'Morning OPD',
-      isCustom: false
-    });
-  }
-
-  // Evening session
-  for (let m = eveningStart; m < eveningEnd; m += slotDuration) {
-    const timeStr = minutesToTimeString(m);
-    slots.push({
-      id: `slot-${timeStr.replace(/[\s:]/g, '-').toLowerCase()}`,
-      time: timeStr,
-      status: 'available',
-      sessionName: 'Evening OPD',
-      isCustom: false
-    });
-  }
-
-  return slots;
-};
-
-/**
- * Get doctor daily availability and slot list.
- * Syncs automatically with non-cancelled appointments so booked status is always real-time.
- */
-export const getDoctorAvailability = async (doctorId, date) => {
-  const allAvailability = getItem(STORAGE_KEYS.DOCTOR_AVAILABILITY, {});
-  const key = `${doctorId}_${date}`;
-  const saved = allAvailability[key];
-
-  // Fetch appointments for this doctor on this date to reflect real bookings
-  const dayAppointments = await getAppointments({ doctorId, date });
-  const activeBookings = (dayAppointments || []).filter((a) => a.status !== 'Cancelled');
-
-  let availability;
-
-  if (saved) {
-    availability = { ...saved };
-  } else {
-    // Generate default template if not explicitly configured yet
-    const doctors = await getDoctors({ includeInactive: true });
-    const doctor = doctors.find((d) => d.id === doctorId);
-
-    const defaultSlots = generateDefaultSlots(30);
-
-    availability = {
-      doctorId,
-      doctorName: doctor?.name || 'Specialist Doctor',
-      date,
-      isAvailable: true,
-      unavailableReason: '',
-      slotDuration: 30,
-      sessions: [
-        {
-          id: 'session-morning',
-          name: 'Morning OPD',
-          startTime: '09:30 AM',
-          endTime: '01:00 PM',
-          isBreak: false
-        },
-        {
-          id: 'session-lunch',
-          name: 'Break / Rest',
-          startTime: '01:00 PM',
-          endTime: '05:00 PM',
-          isBreak: true
-        },
-        {
-          id: 'session-evening',
-          name: 'Evening OPD',
-          startTime: '05:00 PM',
-          endTime: '08:30 PM',
-          isBreak: false
-        }
-      ],
-      slots: defaultSlots,
-      updatedAt: new Date().toISOString(),
-      updatedBy: 'system'
-    };
-  }
-
-  // Synchronize slot statuses with actual appointments
-  const slotMap = new Map();
-  (availability.slots || []).forEach((slot) => {
-    slotMap.set(slot.time, { ...slot });
-  });
-
-  // Mark slots with active appointments as 'booked'
-  activeBookings.forEach((apt) => {
-    if (slotMap.has(apt.slot)) {
-      const existing = slotMap.get(apt.slot);
-      slotMap.set(apt.slot, {
-        ...existing,
-        status: 'booked',
-        appointmentId: apt.id,
-        patientName: apt.patientName,
-        appointmentRef: apt.ref,
-        appointmentStatus: apt.status,
-        tokenNumber: apt.tokenNumber
-      });
-    } else {
-      // If appointment was booked outside standard generated slots (e.g. custom walk-in slot), preserve it!
-      slotMap.set(apt.slot, {
-        id: `slot-${apt.slot.replace(/[\s:]/g, '-').toLowerCase()}`,
-        time: apt.slot,
-        status: 'booked',
-        appointmentId: apt.id,
-        patientName: apt.patientName,
-        appointmentRef: apt.ref,
-        appointmentStatus: apt.status,
-        tokenNumber: apt.tokenNumber,
-        sessionName: 'Reserved Consultation',
-        isCustom: true
-      });
-    }
-  });
-
-  // If doctor is marked completely unavailable for the date, mark unbooked slots as unavailable
-  const syncedSlots = Array.from(slotMap.values()).map((slot) => {
-    if (!availability.isAvailable && slot.status !== 'booked') {
-      return { ...slot, status: 'unavailable' };
-    }
-    return slot;
-  });
-
-  // Sort slots chronologically
-  syncedSlots.sort((a, b) => timeStringToMinutes(a.time) - timeStringToMinutes(b.time));
-
-  return {
-    ...availability,
-    slots: syncedSlots
-  };
-};
-
-/**
- * Save / configure daily schedule for a doctor.
- * Validates against past dates and preserves confirmed appointments.
- */
-export const saveDoctorAvailability = async (doctorId, date, scheduleData, actor = 'receptionist') => {
-  const todayStr = new Date().toISOString().split('T')[0];
-  if (date < todayStr) {
-    throw new Error('Historical doctor schedules cannot be modified.');
-  }
-
-  // Safety check: ensure existing confirmed appointments on that date are not silently removed
-  const dayAppointments = await getAppointments({ doctorId, date });
-  const confirmedAppointments = (dayAppointments || []).filter(
-    (a) => a.status === 'Confirmed' || a.status === 'Visited'
+export const generateDefaultSlots = (slotDuration = 30, sessions = null) =>
+  buildSlots(
+    sessions || [
+      { name: 'Morning OPD', startTime: '09:30 AM', endTime: '01:00 PM', isBreak: false },
+      { name: 'Evening OPD', startTime: '05:00 PM', endTime: '08:30 PM', isBreak: false },
+    ],
+    Number(slotDuration)
   );
 
-  const proposedSlots = scheduleData.slots || [];
-  const proposedSlotTimes = new Set(proposedSlots.map((s) => s.time));
+const CONFIRMED_LIKE = (a) =>
+  ['Confirmed', 'Visited'].includes(receptionStatusOf(a)) ||
+  ['checked_in', 'waiting', 'in_consultation', 'completed'].includes(a.status);
 
-  for (const apt of confirmedAppointments) {
-    if (!proposedSlotTimes.has(apt.slot)) {
-      throw new Error(
-        `Cannot remove slot ${apt.slot} because patient "${apt.patientName}" has a confirmed appointment (Ref: ${apt.ref}). Please reschedule or cancel the appointment first.`
-      );
+const describeBooking = (a) => `${to12h(a.time)} – ${a.patientName} (Ref ${a.ref || a.id}, ${receptionStatusOf(a)})`;
+
+/**
+ * Get doctor daily availability (schedule + live bookings) in the service shape.
+ */
+export const getDoctorAvailability = async (doctorId, date) => {
+  const grid = getSlotGrid(doctorId, date);
+  if (!grid) throw new Error('Doctor record was not found.');
+  const { schedule, slots } = grid;
+  return {
+    doctorId: schedule.doctorId,
+    doctorName: schedule.doctorName,
+    date,
+    isAvailable: schedule.isAvailable,
+    unavailableReason: schedule.unavailableReason || '',
+    isDayOff: Boolean(schedule.isDayOff),
+    configured: Boolean(schedule.configured),
+    slotDuration: schedule.slotDuration,
+    sessions: schedule.sessions || [],
+    slots: slots.map((s) => ({
+      id: s.id,
+      time: s.time,
+      status: s.status,
+      sessionName: s.sessionName,
+      isCustom: Boolean(s.isCustom),
+      outsideSchedule: Boolean(s.outsideSchedule),
+      derivedUnavailable: Boolean(s.derivedUnavailable),
+      blockReason: s.blockReason || '',
+      ...(s.appointment && {
+        appointmentId: s.appointment.id,
+        patientName: s.appointment.patientName,
+        appointmentRef: s.appointment.ref || s.appointment.id,
+        appointmentStatus: receptionStatusOf(s.appointment),
+        tokenNumber: s.appointment.tokenNumber ?? null,
+      }),
+    })),
+    updatedAt: schedule.updatedAt,
+    updatedBy: schedule.updatedBy,
+  };
+};
+
+/**
+ * Save / configure a doctor's schedule for a date.
+ * - Confirmed appointments can never lose their slot (throws).
+ * - Pending requests (New / Called) need explicit acknowledgement: pass
+ *   options.acknowledgePending = true after warning the receptionist. They are preserved,
+ *   never cancelled or moved, and stay visible as "outside schedule" bookings.
+ */
+export const saveDoctorAvailability = async (doctorId, date, scheduleData, actor = 'receptionist', options = {}) => {
+  const todayStr = getLocalDateString(new Date());
+  if (date < todayStr) throw new Error('Past schedules cannot be modified.');
+  const doctor = getOpdDoctor(doctorId);
+  if (!doctor) throw new Error('Doctor record was not found.');
+
+  const slotDuration = Number(scheduleData.slotDuration);
+  if (!SLOT_DURATION_OPTIONS.includes(slotDuration)) throw new Error('Slot duration must be 15, 20, 30 or 60 minutes.');
+  const sessions = (scheduleData.sessions || []).map((s) => ({ ...s }));
+  for (const s of sessions) {
+    if (timeStringToMinutes(s.startTime) >= timeStringToMinutes(s.endTime)) {
+      throw new Error(`Session "${s.name || 'OPD'}" must end after it starts.`);
     }
   }
+  const isAvailable = scheduleData.isAvailable !== false;
+  if (!isAvailable && !(scheduleData.unavailableReason || '').trim()) {
+    throw new Error('Enter a reason when marking the doctor unavailable (e.g. leave, day off).');
+  }
 
-  const allAvailability = getItem(STORAGE_KEYS.DOCTOR_AVAILABILITY, {});
-  const key = `${doctorId}_${date}`;
-  const previous = allAvailability[key];
+  // Store only the schedule itself; bookings are always derived live.
+  const seen = new Set();
+  const slots = (scheduleData.slots || [])
+    .filter((s) => !s.outsideSchedule)
+    .map((s) => ({
+      id: s.id || `slot-${to24h(s.time).replace(':', '')}`,
+      time: minutesToTimeString(timeStringToMinutes(s.time)),
+      status: ['unavailable', 'break'].includes(s.status) && !(s.derivedUnavailable && s.status === 'unavailable') ? s.status : 'available',
+      sessionName: s.sessionName || 'OPD',
+      isCustom: Boolean(s.isCustom),
+      ...(s.blockReason && { blockReason: s.blockReason }),
+    }))
+    .filter((s) => (seen.has(s.time) ? false : seen.add(s.time)))
+    .sort((a, b) => timeStringToMinutes(a.time) - timeStringToMinutes(b.time));
 
-  const doctors = await getDoctors({ includeInactive: true });
-  const doctor = doctors.find((d) => d.id === doctorId);
+  const bookable = new Set(isAvailable ? slots.filter((s) => s.status === 'available').map((s) => to24h(s.time)) : []);
+  const displaced = listForReception().filter(
+    (a) => a.doctorId === doctor.id && a.date === date && blocksSlot(a) && !bookable.has(a.time)
+  );
+  const confirmed = displaced.filter(CONFIRMED_LIKE);
+  if (confirmed.length) {
+    throw new Error(
+      `This change would remove ${confirmed.length} confirmed appointment slot(s): ${confirmed.map(describeBooking).join('; ')}. Cancel or reschedule those appointments first.`
+    );
+  }
+  if (displaced.length && !options.acknowledgePending) {
+    const err = new Error(
+      `${displaced.length} pending appointment request(s) are booked in slots this change would close: ${displaced.map(describeBooking).join('; ')}. They will be kept (not cancelled or moved). Confirm to continue.`
+    );
+    err.code = 'PENDING_CONFLICT';
+    err.appointments = displaced.map(toServiceAppointment);
+    throw err;
+  }
 
-  const updatedRecord = {
-    ...scheduleData,
-    doctorId,
-    doctorName: doctor?.name || 'Specialist Doctor',
+  const record = {
+    doctorId: doctor.id,
+    doctorName: doctor.name,
     date,
+    isAvailable,
+    unavailableReason: isAvailable ? '' : scheduleData.unavailableReason.trim(),
+    slotDuration,
+    sessions,
+    slots,
     updatedAt: new Date().toISOString(),
-    updatedBy: actor
+    updatedBy: actor,
   };
+  writeSchedule(doctor.id, date, record);
 
-  allAvailability[key] = updatedRecord;
-  setItem(STORAGE_KEYS.DOCTOR_AVAILABILITY, allAvailability);
-
+  const blocked = slots.filter((s) => s.status !== 'available').length;
   await logAuditAction(
     actor,
     'DOCTOR_AVAILABILITY_UPDATED',
     'doctor_availability',
-    `${doctorId}_${date}`,
-    `Updated OPD schedule for ${doctor?.name || doctorId} on ${date}. Active slots: ${
-      updatedRecord.slots?.length || 0
-    }. Duration: ${updatedRecord.slotDuration || 30} mins.`
+    `${doctor.id}_${date}`,
+    `Updated OPD schedule for ${doctor.name} on ${date}: ${isAvailable ? `${slots.length} slots (${blocked} blocked), ${slotDuration}-min duration` : `marked unavailable (${record.unavailableReason})`}.${displaced.length ? ` ${displaced.length} pending request(s) preserved outside the schedule.` : ''}`
   );
-
-  return updatedRecord;
+  return getDoctorAvailability(doctor.id, date);
 };
 
 /**
- * Get available slots for a doctor on a specific date (for public booking calendar and reception).
- * Filters out booked, unavailable, and passed slots.
+ * Bookable times (12-hour strings) for a doctor on a date — same rules as the public booking page.
  */
-export const getAvailableSlots = async (doctorId, date) => {
+export const getAvailableSlots = async (doctorId, date) =>
+  getUnifiedSlots(doctorId, date).filter((s) => s.available).map((s) => to12h(s.time));
+
+/**
+ * Change one slot's status (available / unavailable / break). Booked slots cannot be changed.
+ */
+export const updateSlotAvailability = async (doctorId, date, slotTime, newStatus, actor = 'receptionist', reason = '') => {
+  if (!['available', 'unavailable', 'break'].includes(newStatus)) throw new Error('Unknown slot status.');
   const availability = await getDoctorAvailability(doctorId, date);
-  if (!availability.isAvailable) return [];
-
-  const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
-  const isDateToday = date === todayStr;
-
-  const availableSlots = (availability.slots || [])
-    .filter((slot) => slot.status === 'available')
-    .filter((slot) => {
-      if (!isDateToday) return true;
-      // Filter out past times for today
-      const [timePart, meridiem] = slot.time.split(' ');
-      let [h, m] = timePart.split(':').map(Number);
-      if (meridiem === 'PM' && h < 12) h += 12;
-      if (meridiem === 'AM' && h === 12) h = 0;
-      const slotTime = new Date();
-      slotTime.setHours(h, m, 0, 0);
-      return slotTime > now;
-    })
-    .map((slot) => slot.time);
-
-  return availableSlots;
+  const slot = availability.slots.find((s) => s.time === slotTime);
+  if (!slot) throw new Error(`Slot "${slotTime}" not found for this date.`);
+  if (slot.status === 'booked') {
+    throw new Error(`The ${slotTime} slot is booked for ${slot.patientName} (Ref ${slot.appointmentRef}). Resolve the appointment before changing this slot.`);
+  }
+  const slots = availability.slots.map((s) =>
+    s.time === slotTime ? { ...s, status: newStatus, derivedUnavailable: false, blockReason: newStatus === 'available' ? '' : reason } : s
+  );
+  return saveDoctorAvailability(doctorId, date, { ...availability, slots }, actor);
 };
 
 /**
- * Toggle individual slot availability (e.g. mark unavailable or restore).
- * Throws if the slot has a confirmed appointment.
+ * Mark a doctor unavailable (leave / day off) or available again for a date.
  */
-export const updateSlotAvailability = async (
-  doctorId,
-  date,
-  slotTime,
-  newStatus,
-  actor = 'receptionist',
-  reason = ''
-) => {
+export const setDoctorUnavailable = async (doctorId, date, isUnavailable = true, reason = '', actor = 'receptionist', options = {}) => {
   const availability = await getDoctorAvailability(doctorId, date);
-  const slot = (availability.slots || []).find((s) => s.time === slotTime);
-
-  if (!slot) {
-    throw new Error(`Slot "${slotTime}" not found for this date.`);
+  let slots = availability.slots;
+  // Re-opening a weekly day off: build slots from the doctor's normal sessions.
+  if (!isUnavailable && slots.filter((s) => !s.outsideSchedule).length === 0) {
+    const doctor = getOpdDoctor(doctorId);
+    const template = defaultSchedule({ ...doctor, schedule: { ...doctor.schedule, days: [0, 1, 2, 3, 4, 5, 6] } }, date);
+    slots = template.slots;
+    availability.sessions = template.sessions;
   }
-
-  // Safety check: Cannot mark a confirmed appointment slot as unavailable or break
-  if ((newStatus === 'unavailable' || newStatus === 'break') && slot.status === 'booked') {
-    throw new Error(
-      `Cannot mark slot "${slotTime}" as ${newStatus} because patient "${slot.patientName || 'Confirmed Patient'}" has an appointment. Please resolve the appointment first.`
-    );
-  }
-
-  const updatedSlots = (availability.slots || []).map((s) => {
-    if (s.time === slotTime) {
-      return { ...s, status: newStatus };
-    }
-    return s;
-  });
-
   return saveDoctorAvailability(
     doctorId,
     date,
-    {
-      ...availability,
-      slots: updatedSlots
-    },
-    actor
+    { ...availability, slots, isAvailable: !isUnavailable, unavailableReason: isUnavailable ? (reason || '').trim() : '' },
+    actor,
+    options
   );
 };
 
 /**
- * Mark a doctor completely unavailable (or available) for an entire date.
- * Throws if confirmed appointments exist when marking unavailable.
- */
-export const setDoctorUnavailable = async (
-  doctorId,
-  date,
-  isUnavailable = true,
-  reason = '',
-  actor = 'receptionist'
-) => {
-  const dayAppointments = await getAppointments({ doctorId, date });
-  const confirmed = (dayAppointments || []).filter(
-    (a) => a.status === 'Confirmed' || a.status === 'Visited'
-  );
-
-  if (isUnavailable && confirmed.length > 0) {
-    throw new Error(
-      `Cannot mark doctor unavailable: There are ${confirmed.length} confirmed appointment(s) on ${date}. Please reschedule or cancel these appointments first.`
-    );
-  }
-
-  const availability = await getDoctorAvailability(doctorId, date);
-
-  return saveDoctorAvailability(
-    doctorId,
-    date,
-    {
-      ...availability,
-      isAvailable: !isUnavailable,
-      unavailableReason: isUnavailable ? reason || 'Doctor on leave / unavailable' : ''
-    },
-    actor
-  );
-};
-
-/**
- * Add a custom time slot to a doctor's schedule for a specific date.
+ * Add an extra slot to a doctor's schedule for a date.
  */
 export const addCustomSlot = async (doctorId, date, slotTime, actor = 'receptionist') => {
-  const availability = await getDoctorAvailability(doctorId, date);
-  const normalizedTime = minutesToTimeString(timeStringToMinutes(slotTime));
-
-  const existing = (availability.slots || []).find((s) => s.time === normalizedTime);
-  if (existing) {
-    throw new Error(`Slot "${normalizedTime}" already exists in the schedule.`);
+  if (!/^\d{1,2}:\d{2}\s*(AM|PM)$/i.test((slotTime || '').trim()) && !/^\d{2}:\d{2}$/.test((slotTime || '').trim())) {
+    throw new Error('Enter the slot time, e.g. 07:30 PM.');
   }
-
-  const newSlot = {
-    id: `slot-custom-${Date.now()}`,
-    time: normalizedTime,
-    status: 'available',
-    sessionName: 'Extra Slot',
-    isCustom: true
-  };
-
-  const updatedSlots = [...(availability.slots || []), newSlot].sort(
-    (a, b) => timeStringToMinutes(a.time) - timeStringToMinutes(b.time)
-  );
-
-  return saveDoctorAvailability(
-    doctorId,
-    date,
-    {
-      ...availability,
-      slots: updatedSlots
-    },
-    actor
-  );
+  const normalizedTime = /M$/i.test(slotTime.trim()) ? minutesToTimeString(timeStringToMinutes(slotTime)) : to12h(slotTime.trim());
+  const availability = await getDoctorAvailability(doctorId, date);
+  if (!availability.isAvailable) throw new Error('The doctor is marked unavailable on this date. Mark the doctor available first.');
+  if (availability.slots.some((s) => s.time === normalizedTime)) throw new Error(`Slot "${normalizedTime}" already exists in the schedule.`);
+  const slots = [
+    ...availability.slots,
+    { id: `slot-custom-${Date.now()}`, time: normalizedTime, status: 'available', sessionName: 'Extra Slot', isCustom: true },
+  ];
+  return saveDoctorAvailability(doctorId, date, { ...availability, slots }, actor);
 };
 
 // ==============================================================================
@@ -1041,7 +872,8 @@ export const getFollowUps = async (filters = {}) => {
   tomorrowObj.setDate(tomorrowObj.getDate() + 1);
   const tomorrowStr = getLocalDateString(tomorrowObj);
 
-  let followUps = getItem(STORAGE_KEYS.FOLLOW_UPS, INITIAL_FOLLOW_UPS);
+  // Untouched sample records from the old prototype seed are not shown (left in storage, not deleted).
+  let followUps = getItem(STORAGE_KEYS.FOLLOW_UPS, []).filter((fu) => !isLegacySeedRecord(fu));
 
   // Synchronize dynamic statuses based on current calendar date
   let hasStatusUpdates = false;
@@ -1152,6 +984,21 @@ export const createFollowUp = async (followUpData) => {
     throw new Error("Doctor's follow-up advice/recommendation is required.");
   }
 
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(followUpData.followUpDate) || followUpData.followUpDate <= followUpData.consultationDate) {
+    throw new Error('Follow-up date must be a valid date after the original consultation date.');
+  }
+
+  const originalAppointment = getUnifiedAppointment(followUpData.originalAppointmentId);
+  if (!originalAppointment) {
+    throw new Error('The selected original appointment was not found. Search and select the consultation again.');
+  }
+  const existingOpen = getItem(STORAGE_KEYS.FOLLOW_UPS, []).find(
+    (fu) => fu.originalAppointmentId === originalAppointment.id && !['Cancelled', 'Completed'].includes(fu.status)
+  );
+  if (existingOpen) {
+    throw new Error(`A follow-up (${existingOpen.ref}) is already recorded for this consultation. Edit that record instead.`);
+  }
+
   const todayStr = getLocalDateString(new Date());
   const now = new Date();
   const year = now.getFullYear();
@@ -1165,11 +1012,12 @@ export const createFollowUp = async (followUpData) => {
   const newFollowUp = {
     id: `fu-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     ref,
-    originalAppointmentId: followUpData.originalAppointmentId,
-    originalAppointmentRef: followUpData.originalAppointmentRef || 'OPD-ORIGINAL',
+    originalAppointmentId: originalAppointment.id,
+    originalAppointmentRef: originalAppointment.ref || originalAppointment.id,
+    patientId: originalAppointment.uhid || followUpData.patientId || null,
     patientName,
     phone: rawPhone,
-    doctorId: followUpData.doctorId,
+    doctorId: resolveDoctorId(followUpData.doctorId),
     doctorName: followUpData.doctorName || 'Specialist Consultant',
     department: followUpData.department || '',
     consultationDate: followUpData.consultationDate,
@@ -1186,7 +1034,6 @@ export const createFollowUp = async (followUpData) => {
     createdAt: now.toISOString(),
     updatedBy: followUpData.createdBy || 'receptionist',
     updatedAt: now.toISOString(),
-    isDemo: true,
     reminderHistory: []
   };
 
@@ -1309,7 +1156,16 @@ export const getFollowUpHistory = async (id) => {
 };
 
 export const createReminderHistory = async (reminderData) => {
-  const { followUpId, initiatedBy = 'receptionist', status = 'WhatsApp Opened', note = '' } = reminderData;
+  const {
+    followUpId,
+    initiatedBy = 'receptionist',
+    status = 'WhatsApp Opened',
+    note = '',
+    language = 'te',
+    receptionistId
+  } = reminderData;
+  const REMINDER_STATUSES = ['Pending Reminder', 'WhatsApp Opened', 'Manually Marked Sent', 'WhatsApp Unavailable'];
+  if (!REMINDER_STATUSES.includes(status)) throw new Error(`Unknown reminder status "${status}".`);
   const followUps = await getFollowUps();
   const index = followUps.findIndex((fu) => fu.id === followUpId);
   if (index === -1) throw new Error(`Follow-up record with ID ${followUpId} not found.`);
@@ -1322,10 +1178,13 @@ export const createReminderHistory = async (reminderData) => {
     id: `rem-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     followUpId,
     patientRef: current.ref,
+    patientId: current.patientId || null,
+    language,
+    receptionistId: receptionistId || initiatedBy,
     attemptNumber,
     sentAt: new Date().toISOString(),
     initiatedBy,
-    status, // 'WhatsApp Opened' | 'Manually Marked Sent' | 'Pending'
+    status, // 'Pending Reminder' | 'WhatsApp Opened' | 'Manually Marked Sent' | 'WhatsApp Unavailable'
     patientPhone: current.phone,
     patientName: current.patientName,
     doctorName: current.doctorName,
@@ -1360,6 +1219,8 @@ export const updateReminderStatus = async (followUpId, reminderId, newStatus, up
   const index = followUps.findIndex((fu) => fu.id === followUpId);
   if (index === -1) throw new Error(`Follow-up record with ID ${followUpId} not found.`);
 
+  const REMINDER_STATUSES = ['Pending Reminder', 'WhatsApp Opened', 'Manually Marked Sent', 'WhatsApp Unavailable'];
+  if (!REMINDER_STATUSES.includes(newStatus)) throw new Error(`Unknown reminder status "${newStatus}".`);
   const current = followUps[index];
   const history = current.reminderHistory || [];
   const remIndex = history.findIndex((r) => r.id === reminderId);
@@ -1520,4 +1381,117 @@ export const getFollowUpStats = async () => {
     completed: followUps.filter((f) => f.status === 'Completed').length,
     cancelled: followUps.filter((f) => f.status === 'Cancelled').length
   };
+};
+
+// ==============================================================================
+// 10. COUPONS & PROMOTIONAL DISCOUNTS MANAGEMENT
+// ==============================================================================
+
+export const getCoupons = async () => {
+  return portalGetCoupons();
+};
+
+export const saveCoupon = async (couponData, updatedBy = 'admin') => {
+  const saved = portalSaveCoupon(couponData);
+  await logAuditAction(
+    updatedBy,
+    'COUPON_SAVED',
+    'coupon',
+    saved.code,
+    `Saved coupon "${saved.code}" (${saved.type === 'percent' ? `${saved.value}%` : `₹${saved.value}`} off, ${saved.active ? 'Active' : 'Inactive'}).`
+  );
+  return saved;
+};
+
+export const toggleCouponActive = async (code, updatedBy = 'admin') => {
+  const updated = portalToggleCouponActive(code);
+  await logAuditAction(
+    updatedBy,
+    'COUPON_STATUS_TOGGLED',
+    'coupon',
+    code,
+    `Set coupon "${code}" status to ${updated.active ? 'ACTIVE' : 'INACTIVE'}.`
+  );
+  return updated;
+};
+
+export const deleteCoupon = async (code, updatedBy = 'admin') => {
+  portalDeleteCoupon(code);
+  await logAuditAction(
+    updatedBy,
+    'COUPON_DELETED',
+    'coupon',
+    code,
+    `Deleted coupon code "${code}".`
+  );
+  return true;
+};
+
+// ==============================================================================
+// 11. PATIENT DIRECTORY & DEMOGRAPHICS MANAGEMENT
+// ==============================================================================
+
+export const getPatients = async (filters = {}) => {
+  let patients = portalListAllPatients();
+
+  if (filters.search) {
+    const q = filters.search.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    patients = patients.filter(
+      (p) =>
+        p.fullName?.toLowerCase().includes(q) ||
+        p.uhid?.toLowerCase().includes(q) ||
+        (digits.length >= 3 && p.mobile?.includes(digits)) ||
+        p.address?.toLowerCase().includes(q)
+    );
+  }
+
+  if (filters.gender) {
+    patients = patients.filter((p) => p.gender?.toLowerCase() === filters.gender.toLowerCase());
+  }
+
+  if (filters.registrationType) {
+    if (filters.registrationType === 'walkin') {
+      patients = patients.filter((p) => p.registrationType === 'walkin' || p.profileIncomplete);
+    } else if (filters.registrationType === 'online') {
+      patients = patients.filter((p) => p.registrationType !== 'walkin' && !p.profileIncomplete);
+    }
+  }
+
+  return [...patients].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+};
+
+export const getPatientByUhid = async (uhid) => {
+  return getPatient(uhid);
+};
+
+export const savePatient = async (patientData, updatedBy = 'admin') => {
+  let updated;
+  if (patientData.uhid) {
+    updated = portalUpdatePatientDemographics(patientData.uhid, patientData);
+    await logAuditAction(
+      updatedBy,
+      'PATIENT_UPDATED',
+      'patient',
+      patientData.uhid,
+      `Updated demographic details for patient ${patientData.fullName} (UHID ${patientData.uhid}).`
+    );
+  } else {
+    updated = portalRegisterPatient(patientData);
+    await logAuditAction(
+      updatedBy,
+      'PATIENT_REGISTERED',
+      'patient',
+      updated.uhid,
+      `Registered new patient ${updated.fullName} (UHID ${updated.uhid}).`
+    );
+  }
+  return updated;
+};
+
+export const getPatientAppointmentHistory = async (uhid) => {
+  const appointments = await getAppointments();
+  return appointments
+    .filter((a) => a.uhid === uhid)
+    .sort((a, b) => new Date(b.date + ' ' + (b.time || '00:00')) - new Date(a.date + ' ' + (a.time || '00:00')));
 };

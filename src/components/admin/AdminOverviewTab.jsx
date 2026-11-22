@@ -17,7 +17,9 @@ import {
   Ticket,
   ArrowRight,
   RefreshCw,
-  CalendarClock
+  CalendarClock,
+  Tag,
+  Stethoscope
 } from 'lucide-react';
 
 export const AdminOverviewTab = ({
@@ -187,6 +189,95 @@ export const AdminOverviewTab = ({
         </div>
 
       </div>
+
+      {/* Quick Action Navigation Shortcuts */}
+      {onNavigateTab && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('patients')}
+            className="p-3 bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]/50 rounded-xl shadow-soft flex items-center justify-between text-left transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-center text-[#B8643C]">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-[#1C1917] dark:text-[#EDEBE6] group-hover:text-[#B8643C] transition-colors">
+                  Patient Directory
+                </div>
+                <div className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  Central hospital registry
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#B8643C] transition-colors" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('coupons')}
+            className="p-3 bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]/50 rounded-xl shadow-soft flex items-center justify-between text-left transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-center text-[#B8643C]">
+                <Tag className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-[#1C1917] dark:text-[#EDEBE6] group-hover:text-[#B8643C] transition-colors">
+                  Discount Coupons
+                </div>
+                <div className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  Manage billing promos
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#B8643C] transition-colors" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('appointments')}
+            className="p-3 bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]/50 rounded-xl shadow-soft flex items-center justify-between text-left transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-center text-[#B8643C]">
+                <Calendar className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-[#1C1917] dark:text-[#EDEBE6] group-hover:text-[#B8643C] transition-colors">
+                  All Appointments
+                </div>
+                <div className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  Full OPD logs & tokens
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#B8643C] transition-colors" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('doctors')}
+            className="p-3 bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] hover:border-[#B8643C]/50 rounded-xl shadow-soft flex items-center justify-between text-left transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#FAF7F2] dark:bg-[#24221F] border border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-center text-[#B8643C]">
+                <Stethoscope className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-[#1C1917] dark:text-[#EDEBE6] group-hover:text-[#B8643C] transition-colors">
+                  Specialist Doctors
+                </div>
+                <div className="text-[10px] text-[#6B6A72] dark:text-[#9BA3AF]">
+                  Roster & timings
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#B8643C] transition-colors" />
+          </button>
+        </div>
+      )}
 
       {/* Follow-up Reminders Overview Strip */}
       <div className="p-4 bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] rounded-xl shadow-soft space-y-3">
