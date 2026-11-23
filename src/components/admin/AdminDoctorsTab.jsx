@@ -239,7 +239,7 @@ export const AdminDoctorsTab = ({
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       
       {/* Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E3DC] dark:border-[#2E2A27] pb-4">
@@ -293,23 +293,23 @@ export const AdminDoctorsTab = ({
       ) : null}
 
       {/* Doctors Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {filteredDoctors.map((doc) => {
           const isActive = doc.isActive !== false;
 
           return (
             <div
               key={doc.id}
-              className={`bg-white dark:bg-[#1E1C1A] border rounded-xl p-4 shadow-soft transition-all space-y-3 flex flex-col justify-between ${
+              className={`bg-white dark:bg-[#1E1C1A] border rounded-xl p-4 shadow-soft transition-all space-y-3 flex flex-col justify-between min-w-0 overflow-hidden ${
                 isActive
                   ? 'border-[#E7E3DC] dark:border-[#2E2A27]'
                   : 'border-stone-300 dark:border-stone-800 opacity-60 bg-stone-50/50 dark:bg-[#171615]'
               }`}
             >
               {/* Top Row: Doctor Info & Active Badge */}
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+              <div className="space-y-3 min-w-0">
+                <div className="flex items-start justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <div className="w-12 h-12 rounded-lg bg-stone-100 dark:bg-stone-800 border border-[#E7E3DC] dark:border-[#2E2A27] overflow-hidden shrink-0">
                       <img
                         src={doc.imagePath || '/images/hospital/logo.png'}
@@ -320,21 +320,30 @@ export const AdminDoctorsTab = ({
                         }}
                       />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-serif font-bold text-sm text-[#1C1917] dark:text-[#EDEBE6] truncate">
+                    <div className="min-w-0 flex-1">
+                      <h3
+                        className="font-serif font-bold text-sm text-[#1C1917] dark:text-[#EDEBE6] truncate"
+                        title={doc.name}
+                      >
                         {doc.name}
                       </h3>
-                      <p className="text-xs text-[#B8643C] font-semibold truncate">
+                      <p
+                        className="text-xs text-[#B8643C] font-semibold truncate"
+                        title={doc.role}
+                      >
                         {doc.role}
                       </p>
-                      <p className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF] truncate">
+                      <p
+                        className="text-[11px] text-[#6B6A72] dark:text-[#9BA3AF] truncate"
+                        title={doc.departmentName}
+                      >
                         {doc.departmentName}
                       </p>
                     </div>
                   </div>
 
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                    className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 ${
                       isActive
                         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                         : 'bg-stone-200 text-stone-700 dark:bg-stone-800 dark:text-stone-300'
@@ -346,27 +355,42 @@ export const AdminDoctorsTab = ({
 
                 {/* Details List */}
                 <div className="space-y-1.5 text-xs text-[#6B6A72] dark:text-[#9BA3AF] border-t border-[#E7E3DC]/70 dark:border-[#2E2A27] pt-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <Award className="w-3.5 h-3.5 text-[#B8643C] shrink-0" />
-                    <span className="truncate">{doc.qualifications || doc.degrees || 'MBBS'}</span>
+                    <span
+                      className="truncate"
+                      title={doc.qualifications || doc.degrees || 'MBBS'}
+                    >
+                      {doc.qualifications || doc.degrees || 'MBBS'}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <MapPin className="w-3.5 h-3.5 text-[#B8643C] shrink-0" />
-                    <span className="truncate">{doc.opdRoom || 'OPD Suite 101'}</span>
+                    <span
+                      className="truncate"
+                      title={doc.opdRoom || 'OPD Suite 101'}
+                    >
+                      {doc.opdRoom || 'OPD Suite 101'}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <Clock className="w-3.5 h-3.5 text-[#B8643C] shrink-0" />
-                    <span className="truncate">{doc.opdTimings || '09:30 AM - 01:30 PM & 05:00 PM - 08:30 PM'}</span>
+                    <span
+                      className="truncate"
+                      title={doc.opdTimings || '09:30 AM - 01:30 PM & 05:00 PM - 08:30 PM'}
+                    >
+                      {doc.opdTimings || '09:30 AM - 01:30 PM & 05:00 PM - 08:30 PM'}
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-2 border-t border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-between gap-2">
+              <div className="pt-2 border-t border-[#E7E3DC] dark:border-[#2E2A27] flex items-center justify-between gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => handleToggleActiveClick(doc)}
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] hover:bg-[#FAF7F2] dark:hover:bg-[#24221F] inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] hover:bg-[#FAF7F2] dark:hover:bg-[#24221F] inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   {isActive ? (
                     <>
@@ -381,7 +405,7 @@ export const AdminDoctorsTab = ({
                   )}
                 </button>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => openEditModal(doc)}

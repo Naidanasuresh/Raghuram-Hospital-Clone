@@ -218,7 +218,7 @@ export const AdminAppointmentsTab = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       
       {/* Top Header & Export */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E3DC] dark:border-[#2E2A27] pb-4">

@@ -262,7 +262,7 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       
       {/* Top Action & Title Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] rounded-xl p-4 shadow-soft">
@@ -676,34 +676,34 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 ml-auto">
+                    <div className="flex items-center gap-1.5 ml-auto shrink-0">
                       <a
                         href={/^[6-9]\d{9}$/.test(cleanDigits) ? `tel:+91${cleanDigits}` : undefined}
                         aria-disabled={!/^[6-9]\d{9}$/.test(cleanDigits)}
-                        className="p-2 rounded-xl bg-stone-900 text-white hover:bg-stone-800 transition-colors"
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 bg-stone-900 text-white hover:bg-stone-800 transition-colors shadow-soft-sm"
                         title="Call"
                       >
-                        <Phone className="w-3.5 h-3.5 text-amber-400" />
+                        <Phone className="w-[18px] h-[18px] text-amber-400" />
                       </a>
 
                       {fu.status !== 'Completed' && fu.status !== 'Cancelled' && fu.status !== 'Appointment Confirmed' && (
                         <button
                           type="button"
                           onClick={() => setSelectedForBooking(fu)}
-                          className="p-2 rounded-xl bg-[#B8643C] text-white hover:bg-[#A35532] transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 bg-[#B8643C] text-white hover:bg-[#A35532] transition-colors cursor-pointer shadow-soft-sm"
                           title="Book Confirmed Slot"
                         >
-                          <Ticket className="w-3.5 h-3.5" />
+                          <Ticket className="w-[18px] h-[18px]" />
                         </button>
                       )}
 
                       <button
                         type="button"
                         onClick={() => setSelectedForDetails(fu)}
-                        className="p-2 rounded-xl border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#1C1917] transition-colors cursor-pointer"
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#1C1917] transition-colors cursor-pointer shadow-soft-sm"
                         title="View Full File"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-[18px] h-[18px]" />
                       </button>
                     </div>
 
@@ -720,14 +720,14 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                 
                 <thead className="bg-[#FAF7F2] dark:bg-[#24221F] border-b border-[#E7E3DC] dark:border-[#2E2A27] text-[10px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF]">
                   <tr>
-                    <th className="py-3 px-3.5">Patient Details</th>
-                    <th className="py-3 px-3">Doctor</th>
-                    <th className="py-3 px-3">Original Consultation</th>
-                    <th className="py-3 px-3">Follow-up Due</th>
-                    <th className="py-3 px-3">Doctor Advice</th>
-                    <th className="py-3 px-3">Status</th>
-                    <th className="py-3 px-3">WhatsApp Reminder</th>
-                    <th className="py-3 px-3.5 text-right">Actions</th>
+                    <th className="py-2.5 px-3">Patient Details</th>
+                    <th className="py-2.5 px-2.5">Doctor</th>
+                    <th className="py-2.5 px-2.5">Original Consultation</th>
+                    <th className="py-2.5 px-2.5">Follow-up Due</th>
+                    <th className="py-2.5 px-2.5">Doctor Advice</th>
+                    <th className="py-2.5 px-2.5">Status</th>
+                    <th className="py-2.5 px-2.5">WhatsApp Reminder</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
 
@@ -743,7 +743,7 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                         className="hover:bg-[#FAF7F2]/60 dark:hover:bg-[#24221F]/60 transition-colors"
                       >
                         {/* 1. Patient Details */}
-                        <td className="py-3 px-3.5">
+                        <td className="py-2.5 px-3">
                           <p className="font-bold text-[#1C1917] dark:text-[#EDEBE6]">
                             {fu.patientName}
                           </p>
@@ -756,24 +756,27 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                         </td>
 
                         {/* 2. Doctor */}
-                        <td className="py-3 px-3">
+                        <td className="py-2.5 px-2.5">
                           <p className="font-bold text-[#1C1917] dark:text-[#EDEBE6]">
                             {fu.doctorName}
                           </p>
                         </td>
 
                         {/* 3. Original Consultation Date */}
-                        <td className="py-3 px-3 whitespace-nowrap text-[#6B6A72] dark:text-[#9BA3AF]">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap text-[#6B6A72] dark:text-[#9BA3AF]">
                           <p className="font-medium text-[#1C1917] dark:text-[#EDEBE6]">
                             {formatDateDisplay(fu.consultationDate)}
                           </p>
-                          <span className="font-mono text-[10px] text-stone-500">
+                          <span
+                            className="font-mono text-[10px] text-stone-500 block truncate max-w-[125px]"
+                            title={fu.originalAppointmentRef || 'Original'}
+                          >
                             Ref: {fu.originalAppointmentRef || 'Original'}
                           </span>
                         </td>
 
                         {/* 4. Follow-up Due Date */}
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
                           <p className="font-bold text-sky-900 dark:text-sky-200">
                             {formatDateDisplay(fu.followUpDate)}
                           </p>
@@ -783,26 +786,26 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                         </td>
 
                         {/* 5. Doctor Advice */}
-                        <td className="py-3 px-3 max-w-[200px]">
+                        <td className="py-2.5 px-2.5 max-w-[180px]">
                           <p className="line-clamp-2 text-[#2A2A2E] dark:text-[#EDEBE6] text-[11px]" title={fu.doctorAdvice}>
                             {fu.doctorAdvice}
                           </p>
                         </td>
 
                         {/* 6. Status Badge */}
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
                           {getStatusBadge(fu.status)}
                         </td>
 
                         {/* 7. Individual WhatsApp Reminder & Contact Status */}
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setSelectedForWhatsApp(fu)}
                             className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-soft-sm transition-colors cursor-pointer"
                             title={`Send reminder to ${fu.patientName}`}
                           >
-                            <MessageCircle className="w-3.5 h-3.5" />
+                            <MessageCircle className="w-4 h-4" />
                             <span>Remind</span>
                             {reminderCount > 0 && (
                               <span className="bg-black/20 text-white text-[9px] px-1.5 py-0.2 rounded-full">
@@ -842,36 +845,36 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                         </td>
 
                         {/* 8. Actions */}
-                        <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             
                             <a
                               href={/^[6-9]\d{9}$/.test(cleanDigits) ? `tel:+91${cleanDigits}` : undefined}
-                        aria-disabled={!/^[6-9]\d{9}$/.test(cleanDigits)}
-                              className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white transition-colors"
+                              aria-disabled={!/^[6-9]\d{9}$/.test(cleanDigits)}
+                              className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 bg-stone-900 hover:bg-stone-800 text-white transition-colors shadow-soft-sm"
                               title={`Call ${fu.patientName}`}
                             >
-                              <Phone className="w-3.5 h-3.5 text-amber-400" />
+                              <Phone className="w-[18px] h-[18px] text-amber-400" />
                             </a>
 
                             {fu.status !== 'Completed' && fu.status !== 'Cancelled' && fu.status !== 'Appointment Confirmed' && (
                               <button
                                 type="button"
                                 onClick={() => setSelectedForBooking(fu)}
-                                className="p-1.5 rounded-lg bg-[#B8643C] hover:bg-[#A35532] text-white transition-colors cursor-pointer"
+                                className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 bg-[#B8643C] hover:bg-[#A35532] text-white transition-colors cursor-pointer shadow-soft-sm"
                                 title="Book Confirmed Slot"
                               >
-                                <Ticket className="w-3.5 h-3.5" />
+                                <Ticket className="w-[18px] h-[18px]" />
                               </button>
                             )}
 
                             <button
                               type="button"
                               onClick={() => setSelectedForDetails(fu)}
-                              className="p-1.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#1C1917] transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 border border-[#E7E3DC] dark:border-[#2E2A27] bg-[#FAF7F2] dark:bg-[#24221F] text-[#6B6A72] hover:text-[#1C1917] transition-colors cursor-pointer shadow-soft-sm"
                               title="View Details"
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              <Eye className="w-[18px] h-[18px]" />
                             </button>
 
                             {fu.status !== 'Completed' && fu.status !== 'Cancelled' && (
@@ -879,19 +882,19 @@ export const FollowUpManagement = ({ userRole = 'receptionist', showToast }) => 
                                 <button
                                   type="button"
                                   onClick={() => setSelectedForEdit(fu)}
-                                  className="p-1.5 rounded-lg border border-[#E7E3DC] dark:border-[#2E2A27] bg-white dark:bg-[#1E1C1A] text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
+                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 border border-[#E7E3DC] dark:border-[#2E2A27] bg-white dark:bg-[#1E1C1A] text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer shadow-soft-sm"
                                   title="Edit"
                                 >
-                                  <Edit2 className="w-3.5 h-3.5" />
+                                  <Edit2 className="w-[18px] h-[18px]" />
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => setSelectedForCancel(fu)}
-                                  className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 hover:bg-rose-100 text-rose-700 transition-colors cursor-pointer"
+                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 border border-rose-200 dark:border-rose-900 bg-rose-50 hover:bg-rose-100 text-rose-700 transition-colors cursor-pointer shadow-soft-sm"
                                   title="Cancel Follow-up"
                                 >
-                                  <XCircle className="w-3.5 h-3.5" />
+                                  <XCircle className="w-[18px] h-[18px]" />
                                 </button>
                               </>
                             )}

@@ -278,7 +278,7 @@ export const AdminDashboardPage = ({ onNavigate }) => {
       <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
         {/* Desktop Sidebar (lg:col-span-3) */}
-        <aside className="hidden lg:block lg:col-span-3 sticky top-20 space-y-3">
+        <aside className="hidden lg:block lg:col-span-3 sticky top-20 max-h-[calc(100vh-5.5rem)] overflow-y-auto space-y-3 pr-1">
           <div className="bg-white dark:bg-[#1E1C1A] border border-[#E7E3DC] dark:border-[#2E2A27] rounded-xl p-3 shadow-soft space-y-1">
             <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#6B6A72] dark:text-[#9BA3AF]">
               Hospital Administration
@@ -398,7 +398,7 @@ export const AdminDashboardPage = ({ onNavigate }) => {
         )}
 
         {/* Content Area (lg:col-span-9) protected by Error Boundary */}
-        <main className="lg:col-span-9 space-y-6">
+        <main className="lg:col-span-9 space-y-6 min-w-0">
           <AdminTabErrorBoundary activeTab={activeTab}>
             {renderActiveTabContent()}
           </AdminTabErrorBoundary>
